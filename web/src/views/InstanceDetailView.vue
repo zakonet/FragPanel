@@ -29,6 +29,7 @@ import InstanceActions from '../components/InstanceActions.vue'
 import InstanceFormModal from '../components/InstanceFormModal.vue'
 import LogPanel from '../components/LogPanel.vue'
 import RconPanel from '../components/RconPanel.vue'
+import CommandAssistant from '../components/CommandAssistant.vue'
 import FilesPanel from '../components/FilesPanel.vue'
 import PluginsPanel from '../components/PluginsPanel.vue'
 import SetupModal from '../components/SetupModal.vue'
@@ -250,6 +251,12 @@ onBeforeUnmount(() => window.clearInterval(timer))
           <n-tabs v-model:value="activeTab" type="line" animated>
             <n-tab-pane name="logs" tab="实时日志">
               <log-panel :instance-id="instance.id" />
+            </n-tab-pane>
+            <n-tab-pane name="commands" tab="命令助手">
+              <command-assistant
+                :instance-id="instance.id"
+                :status="instance.status"
+              />
             </n-tab-pane>
             <n-tab-pane name="rcon" tab="RCON 控制台">
               <rcon-panel :instance-id="instance.id" :status="instance.status" />

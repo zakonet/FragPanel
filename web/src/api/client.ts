@@ -127,11 +127,86 @@ export interface ConfigFile {
   size: number
 }
 
-/** Shared auth state, kept in sync by the router guard and login/logout. */
+/** Buttonized server commands (POST /instances/{id}/command, operator+). */
+export type CommandAction =
+  | 'status'
+  | 'say'
+  | 'change_map'
+  | 'kick'
+  | 'ban'
+  | 'restart_round'
+  | 'pause'
+  | 'unpause'
+  | 'warmup_start'
+  | 'warmup_end'
+  | 'exec_config'
+  | 'hostname'
+  | 'password'
+  | 'max_rounds'
+
+export interface CommandParams {
+  message?: string
+  map?: string
+  player?: string
+  minutes?: number
+  config?: string
+  name?: string
+  password?: string
+  rounds?: number
+}
+
+export interface CommandResult {
+  /** The actual console command the backend sent. */
+  command: string
+  output: string
+}
+
+export type ChecklistStatus = 'ok' | 'warn' | 'fail'
+
+export interface ChecklistItem {
+  id: string
+  label: string
+  status: ChecklistStatus
+  detail: string
+  hint?: string
+}
+
+export type Role = 'admin' | 'operator' | 'viewer'
+
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: '管理员',
+  operator: '操作员',
+  viewer: '只读',
+}
+
+const ROLE_RANK: Record<Role, number> = { viewer: 1, operator: 2, admin: 3 }
+
+/**
+ * Shared auth state, kept in sync by the router guard and login/logout.
+ * username/role come from /api/login and /api/me; role is '' until known.
+ */
 export const authState = reactive({
   checked: false,
   authenticated: false,
+  username: '',
+  role: '' as Role | '',
 })
+
+/** True when the signed-in account's role is at least `minimum`. */
+export function roleAtLeast(minimum: Role): boolean {
+  return authState.role !== '' && ROLE_RANK[authState.role] >= ROLE_RANK[minimum]
+}
+
+function applySession(body: { username?: string; role?: Role }) {
+  authState.username = body.username ?? ''
+  authState.role = body.role ?? ''
+}
+
+function clearSession() {
+  authState.authenticated = false
+  authState.username = ''
+  authState.role = ''
+}
 
 let onUnauthorized: (() => void) | null = null
 
@@ -173,7 +248,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       // Non-JSON error body; keep the generic message.
     }
     if (res.status === 401 && path !== '/api/login' && path !== '/api/me') {
-      authState.authenticated = false
+      clearSession()
       onUnauthorized?.()
     }
     throw new ApiError(res.status, message)
@@ -190,7 +265,10 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   async login(password: string): Promise<void> {
-    await post('/api/login', { password })
+    const body = await post<{ username?: string; role?: Role }>('/api/login', {
+      password,
+    })
+    applySession(body)
     authState.checked = true
     authState.authenticated = true
   },
@@ -199,17 +277,18 @@ export const api = {
     try {
       await post('/api/logout')
     } finally {
-      authState.authenticated = false
+      clearSession()
     }
   },
 
   /** Resolves true when the session cookie is valid. */
   async me(): Promise<boolean> {
     try {
-      await request('/api/me')
+      const body = await request<{ username?: string; role?: Role }>('/api/me')
+      applySession(body)
       authState.authenticated = true
     } catch {
-      authState.authenticated = false
+      clearSession()
     }
     authState.checked = true
     return authState.authenticated
@@ -302,6 +381,24 @@ export const api = {
       { command },
     )
     return body.output ?? ''
+  },
+
+  /** Run a buttonized command; resolves with the command sent and its output. */
+  command(
+    id: string,
+    action: CommandAction,
+    params: CommandParams = {},
+  ): Promise<CommandResult> {
+    return post<CommandResult>(
+      `/api/instances/${encodeURIComponent(id)}/command`,
+      { action, params },
+    )
+  },
+
+  /** Deployment checklist (viewer+). */
+  async checklist(): Promise<ChecklistItem[]> {
+    const body = await request<{ items: ChecklistItem[] }>('/api/checklist')
+    return body.items ?? []
   },
 
   async listFiles(id: string): Promise<ConfigFile[]> {

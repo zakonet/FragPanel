@@ -18,7 +18,11 @@ import {
   useOsTheme,
   zhCN,
 } from 'naive-ui'
-import { LogOutOutline, SettingsOutline } from '@vicons/ionicons5'
+import {
+  ClipboardOutline,
+  LogOutOutline,
+  SettingsOutline,
+} from '@vicons/ionicons5'
 import { api, authState, panelState, type SystemInfo } from './api/client'
 
 const osTheme = useOsTheme()
@@ -97,6 +101,17 @@ async function onLogout() {
                 v{{ system.version }} · 实例 {{ system.instances }} ·
                 运行中 {{ system.running }}
               </n-text>
+              <n-button
+                size="small"
+                quaternary
+                :type="route.name === 'checklist' ? 'primary' : 'default'"
+                @click="router.push('/checklist')"
+              >
+                <template #icon>
+                  <n-icon><clipboard-outline /></n-icon>
+                </template>
+                部署检查
+              </n-button>
               <n-button
                 size="small"
                 quaternary

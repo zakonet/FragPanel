@@ -4,6 +4,7 @@ import LoginView from './views/LoginView.vue'
 import InstanceListView from './views/InstanceListView.vue'
 import InstanceDetailView from './views/InstanceDetailView.vue'
 import SettingsView from './views/SettingsView.vue'
+import ChecklistView from './views/ChecklistView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,6 +17,7 @@ const router = createRouter({
       component: InstanceDetailView,
       props: true,
     },
+    { path: '/checklist', name: 'checklist', component: ChecklistView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

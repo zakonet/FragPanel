@@ -50,8 +50,8 @@ API. Usernames are case-sensitive and must be 1–32 characters from
 
 | Role | Endpoints |
 | --- | --- |
-| Viewer | `GET /api/system`, `GET /api/steamcmd`, `GET /api/instances`, `GET /api/instances/{id}`, `GET .../status`, `GET .../logs`, `GET .../files`, `GET .../files/content`, `GET .../plugins`, `GET /api/me`, `POST /api/settings/password` (own password) |
-| Operator | Viewer endpoints plus `POST .../start`, `POST .../stop`, `POST .../restart`, `POST .../update`, `POST .../rcon`, `PUT .../files/content`, `PUT /api/instances/{id}`, `POST .../setup`, `POST .../plugins/{name}/enable`, `POST .../plugins/{name}/disable` |
+| Viewer | `GET /api/system`, `GET /api/checklist`, `GET /api/steamcmd`, `GET /api/instances`, `GET /api/instances/{id}`, `GET .../status`, `GET .../logs`, `GET .../files`, `GET .../files/content`, `GET .../plugins`, `GET /api/me`, `POST /api/settings/password` (own password) |
+| Operator | Viewer endpoints plus `POST .../start`, `POST .../stop`, `POST .../restart`, `POST .../update`, `POST .../rcon`, `POST .../command`, `PUT .../files/content`, `PUT /api/instances/{id}`, `POST .../setup`, `POST .../plugins/{name}/enable`, `POST .../plugins/{name}/disable` |
 | Admin | Operator endpoints plus `GET /api/settings`, `PUT /api/settings`, `POST /api/steamcmd/install`, `POST /api/instances`, `DELETE /api/instances/{id}`, `POST /api/instances/quick-create`, `POST .../plugins/metamod/install`, `POST .../plugins/counterstrikesharp/install`, `POST .../plugins/upload`, `DELETE .../plugins/{name}`, and all `/api/users*` endpoints |
 
 Each role includes the endpoints listed for roles below it.
@@ -60,6 +60,17 @@ Each role includes the endpoints listed for roles below it.
 
 - `GET /api/system` →
   `{"version": "0.1.0", "uptimeSeconds": 123, "instances": 2, "running": 1}`
+
+## Setup checklist
+
+- `GET /api/checklist` (viewer+) →
+  `{"items": [{"id": "os_arch", "label": "Operating system and architecture", "status": "ok", "detail": "linux/amd64", "hint": ""}]}`.
+  Each item has a stable `id`, localized `label`, `detail`, and `hint`, and a
+  `status` of `ok`, `warn`, or `fail`. Items cover `os_arch`, `libs32`,
+  `steamcmd`, `disk`, `instances`, `gslt`, `rcon`, `ports`, and `firewall`.
+  The checklist reports host prerequisites and instance configuration; the
+  firewall item is always `warn` because local firewall and cloud security
+  group rules cannot be detected reliably.
 
 ## Instances
 
@@ -125,6 +136,37 @@ Endpoints:
 - `POST /api/instances/{id}/rcon` (operator+) body `{"command": "status"}` →
   `{"output": "..."}`. `409` when the instance is not running,
   `502` when RCON cannot be reached.
+
+## RCON commands
+
+- `POST /api/instances/{id}/command` (operator+) accepts an action and its
+  parameters and returns the validated command with the RCON output:
+  `{"action": "change_map", "params": {"map": "de_dust2"}}` →
+  `200 {"command": "changelevel de_dust2", "output": "..."}`.
+- Supported actions:
+
+  | Action | Parameters | RCON command |
+  | --- | --- | --- |
+  | `status` | none | `status` |
+  | `say` | `message` | `say "<message>"` |
+  | `change_map` | `map` | `changelevel <map>` |
+  | `kick` | `player` | `kick "<player>"` |
+  | `ban` | `player`, optional `minutes` (0–43200; default 0) | `banid <minutes> "<player>"` |
+  | `restart_round` | none | `mp_restartgame 1` |
+  | `pause` | none | `mp_pause_match` |
+  | `unpause` | none | `mp_unpause_match` |
+  | `warmup_start` | none | `mp_warmup_start` |
+  | `warmup_end` | none | `mp_warmup_end` |
+  | `exec_config` | `config` | `exec <name>.cfg` |
+  | `hostname` | `name` | `hostname "<name>"` |
+  | `password` | `password` (empty clears it) | `sv_password "<password>"` |
+  | `max_rounds` | `rounds` (1–100) | `mp_maxrounds <rounds>` |
+
+  String arguments reject command separators, quotes, backticks, and control
+  characters. Map names and config filenames are restricted to safe formats.
+  Invalid actions or parameters return `400`; unknown instances return `404`,
+  stopped instances return `409`, and unreachable RCON returns `502`. Errors
+  use `{"error": "message"}`.
 
 ## Config files
 

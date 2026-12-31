@@ -3,6 +3,22 @@
 A lightweight web panel for managing Counter-Strike 2 dedicated servers.
 One Go binary with the frontend embedded — no database, no Docker required.
 
+## One-line install (Linux)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zakonet/FragPanel/main/install.sh | sudo sh
+```
+
+The installer installs 32-bit libraries where needed, downloads the matching
+release, creates the `fragpanel` system user, configures and starts a systemd
+service, and generates an initial admin password on first install. Options go
+through the environment, for example
+`curl -fsSL https://raw.githubusercontent.com/zakonet/FragPanel/main/install.sh | sudo FRAGPANEL_PORT=9090 sh`:
+`FRAGPANEL_VERSION=vX.Y.Z` chooses a release, `FRAGPANEL_PORT` changes the
+panel port (default `8080`), and `FRAGPANEL_OPEN_FIREWALL=1` adds detected
+firewall rules automatically (by default the installer only prints the ports
+to open).
+
 ## Features
 
 - Administrator login (single admin, bcrypt-hashed password)
