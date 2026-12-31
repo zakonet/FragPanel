@@ -154,6 +154,16 @@ sudo journalctl -u fragpanel -n 100 --no-pager
 
 If no initial password was configured, find the generated password in the startup journal and save it. The unit stores panel data under `/var/lib/fragpanel` and runs with `ProtectSystem=strict`, so instance directories elsewhere are not writable by default: keep them under `/var/lib/fragpanel`, or add a `ReadWritePaths=` drop-in for instance directories elsewhere. The host still needs the 32-bit libraries described above for SteamCMD.
 
+## Documentation
+
+- [部署指南](docs/deployment.md) — one-line install walkthrough, systemd
+  management, firewall ports, upgrade / uninstall, reverse proxy
+- [常见问题](docs/faq.md) — 32-bit libraries, disk space, port conflicts,
+  RCON, plugins, forgotten admin password
+- [真机部署检查清单](docs/real-device-checklist.md) — ordered checklist for
+  a first real-server deployment
+- [API contract](docs/api.md)
+
 ## Development
 
 ```sh
