@@ -66,7 +66,11 @@ async function onSubmit() {
       >
         {{ error }}
       </n-alert>
-      <n-form style="margin-top: 20px" @submit.prevent="onSubmit">
+      <n-form
+        label-placement="top"
+        style="margin-top: 20px"
+        @submit.prevent="onSubmit"
+      >
         <n-form-item
           label="用户名"
           :validation-status="usernameInvalid ? 'error' : undefined"
@@ -147,5 +151,16 @@ async function onSubmit() {
   margin: 0 0 4px;
   font-size: 24px;
   font-weight: 600;
+}
+
+/* Both fields and the submit button share one full-width column, so
+   their left/right edges line up exactly on narrow phones. */
+.login-card :deep(.n-form-item-blank) {
+  width: 100%;
+}
+.login-card :deep(.n-input) {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
 }
 </style>

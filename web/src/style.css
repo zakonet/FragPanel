@@ -361,6 +361,22 @@ pre {
   body select {
     font-size: 16px !important;
   }
+  /* iOS Safari adds its own input margin/rounding; zero it so the text
+     sits on the same baseline as the placeholder and suffix icons. */
+  body .n-input__input-el,
+  body .n-input__textarea-el {
+    margin: 0;
+    border-radius: 0;
+  }
+  body .n-input__placeholder span {
+    line-height: inherit;
+  }
+  /* Inputs sharing a row with buttons centre on the button line. */
+  body .n-space > .n-input,
+  body .n-space > .n-select,
+  body .n-space > .n-input-number {
+    align-self: center;
+  }
   .app-content-inner {
     padding: 16px 12px 40px;
   }
@@ -440,9 +456,19 @@ pre {
     padding-top: 10px;
     padding-bottom: 10px;
   }
-  body .n-input,
-  body .n-base-selection {
-    min-height: 40px;
+  /* Grow inputs via Naive's height variable, not min-height: the inner
+     text/placeholder line-height is var(--n-height), so a taller box
+     with the stock 34px variable leaves text stuck to the top edge. */
+  body .n-input:not(.n-input--textarea),
+  body .n-base-selection,
+  body .n-input-number {
+    --n-height: 40px;
+  }
+  body .n-input--small-size:not(.n-input--textarea) {
+    --n-height: 36px;
+  }
+  body .n-input--tiny-size:not(.n-input--textarea) {
+    --n-height: 32px;
   }
   body .n-data-table .n-button {
     min-height: 36px;
@@ -614,10 +640,22 @@ body .n-data-table .n-data-table-wrapper {
     min-height: 44px;
     align-items: center;
   }
-  body .n-input,
+  /* Same --n-height approach as above, at the 44px HIG size: text,
+     placeholder, prefix/suffix icons and the password eye all centre
+     on the same line instead of hugging the top of a 44px box. */
+  body .n-input:not(.n-input--textarea),
   body .n-base-selection,
   body .n-input-number {
-    min-height: 44px;
+    --n-height: 44px;
+  }
+  body .n-input--small-size:not(.n-input--textarea) {
+    --n-height: 40px;
+  }
+  body .n-input--tiny-size:not(.n-input--textarea) {
+    --n-height: 36px;
+  }
+  body .n-input--large-size:not(.n-input--textarea) {
+    --n-height: 48px;
   }
   body .n-switch {
     min-height: 32px;
