@@ -13,6 +13,7 @@ import {
   NLayoutHeader,
   NMessageProvider,
   NModal,
+  NPopconfirm,
   NSpace,
   NText,
   dateZhCN,
@@ -270,12 +271,21 @@ async function onLogout() {
                 </template>
                 <span class="nav-label">{{ THEME_PREFERENCE_LABELS[themePreference] }}</span>
               </n-button>
-              <n-button size="small" quaternary @click="onLogout">
-                <template #icon>
-                  <n-icon><log-out-outline /></n-icon>
+              <n-popconfirm
+                positive-text="退出"
+                negative-text="取消"
+                @positive-click="onLogout"
+              >
+                <template #trigger>
+                  <n-button size="small" quaternary title="退出登录">
+                    <template #icon>
+                      <n-icon><log-out-outline /></n-icon>
+                    </template>
+                    <span class="nav-label">退出登录</span>
+                  </n-button>
                 </template>
-                <span class="nav-label">退出登录</span>
-              </n-button>
+                确定要退出登录吗？
+              </n-popconfirm>
             </n-space>
           </n-layout-header>
           <n-layout-content

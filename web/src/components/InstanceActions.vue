@@ -63,6 +63,14 @@ function onStop() {
   )
 }
 
+function onRestart() {
+  confirm(
+    'restart',
+    '重启服务器',
+    `确定要重启「${props.instance.name}」吗？在线玩家会被断开，比赛进度将丢失。`,
+  )
+}
+
 function onUpdate() {
   confirm(
     'update',
@@ -78,6 +86,7 @@ function onUpdate() {
       size="small"
       type="primary"
       :disabled="instance.status !== 'stopped' || busy !== null"
+      :title="instance.status !== 'stopped' ? '实例不在停止状态，不能启动' : undefined"
       :loading="busy === 'start'"
       @click="run('start')"
     >
@@ -103,8 +112,9 @@ function onUpdate() {
     <n-button
       size="small"
       :disabled="instance.status !== 'running' || busy !== null"
+      :title="instance.status !== 'running' ? '实例未运行，不能重启' : undefined"
       :loading="busy === 'restart'"
-      @click="run('restart')"
+      @click="onRestart"
     >
       <template #icon>
         <n-icon><refresh-outline /></n-icon>
@@ -114,6 +124,7 @@ function onUpdate() {
     <n-button
       size="small"
       :disabled="instance.status !== 'stopped' || busy !== null"
+      :title="instance.status !== 'stopped' ? '更新前请先停止实例' : undefined"
       :loading="busy === 'update'"
       @click="onUpdate"
     >

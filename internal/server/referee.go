@@ -73,7 +73,19 @@ func buildRefereeCommands(action string, params map[string]any) ([]string, error
 		if err != nil {
 			return nil, err
 		}
-		return []string{"timeout_" + team}, nil
+		// CS2 has no timeout_ct/timeout_t console commands (verified
+		// on a real server: "unknown command"). A native tactical
+		// timeout is called by the team itself and governed by the
+		// mp_team_timeout_time/mp_team_timeout_max cvars (see
+		// pause_duration); there is no RCON command that spends one
+		// team's timeout. The referee equivalent is a match pause
+		// announced for that team, resumed with unpause. Note this
+		// does not consume the team's timeout count and does not
+		// auto-resume after mp_team_timeout_time.
+		return []string{
+			"mp_pause_match",
+			fmt.Sprintf(`say "[FragPanel] Tactical timeout - %s (referee pause; resume with unpause)"`, strings.ToUpper(team)),
+		}, nil
 	case "technical_pause":
 		// No native technical timeout; a full match pause is the equivalent.
 		return []string{"mp_pause_match", `say "[FragPanel] Technical pause - match paused by referee"`}, nil

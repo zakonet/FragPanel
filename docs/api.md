@@ -222,7 +222,10 @@ Endpoints:
   `gotv_delay` (`seconds`), `announce` (`message`). Parameters are validated
   like command-assistant arguments; native CS2 has no ready-up or knife-round
   system without a match plugin, so those use warmup-timer and no-buy
-  equivalents.
+  equivalents. CS2 also has no `timeout_ct`/`timeout_t` commands, so
+  `tactical_timeout` is `mp_pause_match` plus an announcement for the
+  team (it does not spend the team's timeout count or auto-resume;
+  resume with `unpause`).
 - `GET /api/instances/{id}/referee/status` (viewer+) →
   `{"running": bool, "cvars": {"mp_maxrounds": "24", ...}, "status": "..."}`
   with match cvars queried over RCON (empty when stopped).
@@ -270,8 +273,12 @@ to `index.html`.
     "rconPassword": "...", "serverPassword": "", "gameType": 0, "gameMode": 1}`
   Generates `game/csgo/cfg/server.cfg` and `autoexec.cfg` (creating dirs),
   stores gslt/rconPassword on the instance, sets launch args to
-  `-dedicated -port <port> +game_type <t> +game_mode <m> +map <map>`
-  plus `+sv_setsteamaccount` / `-usercon +rcon_password` when set.
+  `-dedicated -allow_round_backup_files -port <port> +game_type <t>
+  +game_mode <m> +map <map>` plus `+sv_setsteamaccount` /
+  `-usercon +rcon_password` when set. The generated `autoexec.cfg`
+  enables GOTV (`tv_enable 1`) so demo recording works. Launch also
+  normalizes hand-written args to carry exactly one
+  `-allow_round_backup_files` (required for round-backup restore).
   → updated `Instance`.
 - `POST /api/instances/quick-create` (admin) body: create fields plus the setup
   fields plus `{"install": true}` → `201 Instance`. Creates the instance,
@@ -344,7 +351,10 @@ Install jobs run in the background; `job.state` is
   `{"workshopId","kind":"map"|"collection","name?","apply?":true}` →
   `{"items","applied","message"}` (running: RCON `host_workshop_map` /
   `host_workshop_collection`; stopped: written into launch args);
-  `DELETE /api/instances/{id}/workshop/{workshopId}` (operator+).
+  `DELETE /api/instances/{id}/workshop/{workshopId}` (operator+) also
+  removes a matching `+host_workshop_map`/`+host_workshop_collection`
+  pair from the stored launch args (`"argsCleaned": bool`) so the next
+  start does not host the deleted entry again.
 - `GET /api/instances/{id}/plugins/marketplace` (viewer+) →
   `{"items":[{"key","name","description","installed","installedVersion","latestVersion","updateAvailable","homepage","error?"}]}`.
   `POST /api/instances/{id}/plugins/marketplace/{key}/install` (admin)
@@ -364,7 +374,8 @@ Install jobs run in the background; `job.state` is
   workshop subscriptions). `POST /api/instances/import-backup` (admin)
   body `{"backup":{...},"name?","dir?","port?"}` → `201` instance.
   `POST /api/instances/{id}/restore` (admin) body `{"backup":{...}}`
-  applies a backup to a stopped instance, keeping its directory.
+  applies a backup to a stopped instance, keeping its directory;
+  `409` when the backup's port is already used by another instance.
 
 ## Players and bans
 
@@ -403,8 +414,11 @@ Install jobs run in the background; `job.state` is
 ## Demos and metrics
 
 - `GET /api/instances/{id}/demos` (viewer+) → `{"demos": [...],
-  "autoRecord": bool}`; `POST .../demos/start` / `.../demos/stop`
-  (operator+) record via RCON; `POST .../demos/auto` body
+  "autoRecord": bool}`; `POST .../demos/start` (operator+) runs
+  `sv_hibernate_when_empty 0`, `tv_enable 1`, `tv_record <name>` over
+  RCON and `POST .../demos/stop` runs `tv_stoprecord`; a command the
+  server rejects (unknown command, GOTV off, not recording) returns
+  `409`, never a fake ok. `POST .../demos/auto` body
   `{"enabled": bool}`; `GET .../demos/{name}/download` (viewer+) streams
   the `.dem` file; `DELETE .../demos/{name}` (operator+).
 - `GET /api/instances/{id}/metrics?range=live|1h|6h|24h|3d|7d|30d`

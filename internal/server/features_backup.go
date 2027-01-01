@@ -331,6 +331,14 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "port must be between 1 and 65535")
 		return
 	}
+	// The backup's port is not chosen in this request, so restoring
+	// onto a port another instance already uses would silently leave
+	// two instances that cannot both start. Reject instead of
+	// picking a different port behind the operator's back.
+	if s.portInUse(port, item.ID) {
+		writeError(w, http.StatusConflict, fmt.Sprintf("port %d is already used by another instance", port))
+		return
+	}
 	// Keep the existing ID and Dir; apply everything else exactly (including
 	// clearing the RCON password when the backup has none) via UpdateSetup.
 	restored := item

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"io/fs"
 	"mime"
@@ -99,14 +100,41 @@ func cacheControl(name string) string {
 	}
 }
 
+// compressible reports whether a content type is worth gzipping. Types
+// that are already compressed (images, fonts in woff2, archives) are
+// served as-is.
 func compressible(contentType string) bool {
 	base, _, _ := strings.Cut(contentType, ";")
 	switch strings.TrimSpace(base) {
 	case "text/html", "text/css", "text/javascript", "application/javascript",
-		"application/json", "image/svg+xml", "text/plain", "application/xml":
+		"application/json", "image/svg+xml", "text/plain", "text/xml",
+		"application/xml", "application/wasm":
 		return true
 	}
 	return false
+}
+
+var inlineScript = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script\s*>`)
+
+// InlineScriptHashes returns CSP hash sources ("sha256-<base64>") for the
+// inline <script> blocks in the embedded index.html (currently the
+// pre-paint theme script). Computing them from the embedded file keeps
+// the server's Content-Security-Policy correct across frontend rebuilds
+// without allowing 'unsafe-inline' scripts.
+func InlineScriptHashes() []string {
+	index, ok := loadAssets()["index.html"]
+	if !ok {
+		return nil
+	}
+	var hashes []string
+	for _, match := range inlineScript.FindAllSubmatch(index.body, -1) {
+		if strings.Contains(strings.ToLower(string(match[1])), "src=") {
+			continue
+		}
+		sum := sha256.Sum256(match[2])
+		hashes = append(hashes, "sha256-"+base64.StdEncoding.EncodeToString(sum[:]))
+	}
+	return hashes
 }
 
 func contentType(name string) string {
@@ -128,20 +156,32 @@ func contentType(name string) string {
 	return "application/octet-stream"
 }
 
-// acceptsGzip reports whether the client accepts gzip encoding, honouring
-// an explicit q=0 refusal.
+// acceptsGzip reports whether the client accepts gzip encoding. An
+// explicit gzip entry wins over "*", and q=0 is a refusal while any
+// positive q (e.g. 0.5) is acceptance.
 func acceptsGzip(r *http.Request) bool {
+	star := false
 	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
 		encoding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		encoding = strings.ToLower(strings.TrimSpace(encoding))
 		if encoding != "gzip" && encoding != "*" {
 			continue
 		}
-		if strings.Contains(strings.ReplaceAll(params, " ", ""), "q=0") {
-			continue
+		accepted := true
+		for _, param := range strings.Split(params, ";") {
+			key, value, found := strings.Cut(strings.TrimSpace(param), "=")
+			if found && strings.EqualFold(key, "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+					accepted = q > 0
+				}
+			}
 		}
-		return true
+		if encoding == "gzip" {
+			return accepted
+		}
+		star = accepted
 	}
-	return false
+	return star
 }
 
 func Handler() http.Handler {
@@ -166,26 +206,36 @@ func Handler() http.Handler {
 				return
 			}
 		}
+		// The gzipped and plain bodies are different representations,
+		// so they get different strong ETags; a cache must not answer
+		// a gzip request with the plain variant (or vice versa).
+		body := a.body
+		etag := a.etag
+		gzipped := a.gzipped != nil && acceptsGzip(r)
+		if gzipped {
+			body = a.gzipped
+			etag = strings.TrimSuffix(a.etag, `"`) + `-gzip"`
+		}
 		header := w.Header()
 		header.Set("Content-Type", a.contentType)
 		header.Set("Cache-Control", a.cacheable)
-		header.Set("ETag", a.etag)
+		header.Set("ETag", etag)
 		header.Add("Vary", "Accept-Encoding")
+		if gzipped {
+			header.Set("Content-Encoding", "gzip")
+		}
 		if !a.modTime.IsZero() {
 			header.Set("Last-Modified", a.modTime.UTC().Format(http.TimeFormat))
 		}
 		if match := r.Header.Get("If-None-Match"); match != "" {
 			for _, candidate := range strings.Split(match, ",") {
-				if strings.TrimSpace(candidate) == a.etag || strings.TrimSpace(candidate) == "*" {
+				candidate = strings.TrimSpace(candidate)
+				candidate = strings.TrimPrefix(candidate, "W/")
+				if candidate == etag || candidate == "*" {
 					w.WriteHeader(http.StatusNotModified)
 					return
 				}
 			}
-		}
-		body := a.body
-		if a.gzipped != nil && acceptsGzip(r) {
-			body = a.gzipped
-			header.Set("Content-Encoding", "gzip")
 		}
 		header.Set("Content-Length", strconv.Itoa(len(body)))
 		if r.Method == http.MethodHead {

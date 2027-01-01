@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
+  NAlert,
   NButton,
   NIcon,
   NInput,
@@ -13,6 +14,7 @@ import {
 } from 'naive-ui'
 import { CopyOutline, LinkOutline, TrashOutline } from '@vicons/ionicons5'
 import { roleAtLeast } from '../api/client'
+import { copyToClipboard } from '../utils/clipboard'
 import { featuresApi } from '../api/features'
 
 const props = defineProps<{ instanceId: string }>()
@@ -25,6 +27,7 @@ const enabled = ref(false)
 const createdAt = ref('')
 const shareUrl = ref('')
 const busy = ref(false)
+const loadError = ref('')
 const canEdit = computed(() => roleAtLeast('operator'))
 
 async function load() {
@@ -33,11 +36,28 @@ async function load() {
     const info = await featuresApi.shareInfo(props.instanceId)
     enabled.value = info.enabled
     createdAt.value = info.createdAt ?? ''
-  } catch {
-    enabled.value = false
+    loadError.value = ''
+  } catch (err) {
+    // A failed load is not "sharing is off" — saying so could make an
+    // admin regenerate (and invalidate) a link that was fine.
+    loadError.value = err instanceof Error ? err.message : '加载分享状态失败'
   } finally {
     loading.value = false
   }
+}
+
+function onCreate() {
+  if (!enabled.value) {
+    void create()
+    return
+  }
+  dialog.warning({
+    title: '重新生成分享链接',
+    content: '生成新链接后，旧链接立即失效，之前分享出去的地址将无法再打开。',
+    positiveText: '重新生成',
+    negativeText: '取消',
+    onPositiveClick: () => create(),
+  })
 }
 
 async function create() {
@@ -56,12 +76,10 @@ async function create() {
 }
 
 async function copyUrl() {
-  try {
-    await navigator.clipboard.writeText(shareUrl.value)
-    message.success('链接已复制')
-  } catch {
-    message.warning('复制失败，请手动选中链接复制')
-  }
+  // copyToClipboard falls back on plain-HTTP LAN panels, where the
+  // Clipboard API is unavailable.
+  if (await copyToClipboard(shareUrl.value)) message.success('链接已复制')
+  else message.warning('复制失败，请手动选中链接复制')
 }
 
 function onRevoke() {
@@ -98,14 +116,20 @@ onMounted(load)
       无需登录；不会暴露目录、RCON 密码等敏感信息。
     </n-text>
     <n-spin :show="loading">
-      <n-space align="center" :size="10" :wrap="true">
+      <n-alert v-if="loadError" type="error" :bordered="false">
+        {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load">
+          重试
+        </n-button>
+      </n-alert>
+      <n-space v-else align="center" :size="10" :wrap="true">
         <n-tag :type="enabled ? 'success' : 'default'" size="small" :bordered="false">
           {{ enabled ? '分享已开启' : '分享未开启' }}
         </n-tag>
         <n-text v-if="enabled && createdAt" depth="3" style="font-size: 12.5px">
           生成于 {{ new Date(createdAt).toLocaleString('zh-CN') }}
         </n-text>
-        <n-button v-if="canEdit" size="small" type="primary" :loading="busy" @click="create">
+        <n-button v-if="canEdit" size="small" type="primary" :loading="busy" @click="onCreate">
           <template #icon>
             <n-icon><link-outline /></n-icon>
           </template>
@@ -124,8 +148,13 @@ onMounted(load)
           撤销
         </n-button>
       </n-space>
-      <n-space v-if="shareUrl" align="center" :size="8" style="margin-top: 12px">
-        <n-input :value="shareUrl" readonly style="width: 420px; max-width: 80vw" />
+      <n-space v-if="shareUrl && !loadError" align="center" :size="8" style="margin-top: 12px" :wrap="true">
+        <n-input
+          :value="shareUrl"
+          readonly
+          style="width: 420px; max-width: 100%"
+          @focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()"
+        />
         <n-button size="small" @click="copyUrl">
           <template #icon>
             <n-icon><copy-outline /></n-icon>
@@ -134,7 +163,7 @@ onMounted(load)
         </n-button>
       </n-space>
       <n-text
-        v-else-if="enabled"
+        v-else-if="enabled && !loadError"
         depth="3"
         style="font-size: 12.5px; display: block; margin-top: 10px"
       >

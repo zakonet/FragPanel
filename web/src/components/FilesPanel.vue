@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
+  NAlert,
   NButton,
   NEmpty,
   NIcon,
@@ -25,6 +26,7 @@ const files = ref<ConfigFile[]>([])
 const loadingList = ref(true)
 const loadingContent = ref(false)
 const saving = ref(false)
+const listError = ref('')
 const selectedPath = ref<string | null>(null)
 const content = ref('')
 const savedContent = ref('')
@@ -43,8 +45,10 @@ async function loadList() {
   loadingList.value = true
   try {
     files.value = await api.listFiles(props.instanceId)
+    listError.value = ''
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '加载文件列表失败')
+    // Distinct from "no config files": an outage must not read as empty.
+    listError.value = err instanceof Error ? err.message : '加载文件列表失败'
   } finally {
     loadingList.value = false
   }
@@ -79,8 +83,23 @@ function onSelect(path: string) {
   })
 }
 
-async function onSave() {
+function onReload() {
   if (!selectedPath.value) return
+  if (!dirty.value) {
+    void openFile(selectedPath.value)
+    return
+  }
+  dialog.warning({
+    title: '放弃未保存的修改',
+    content: `「${selectedPath.value}」有未保存的修改，重新读取将丢失这些修改。`,
+    positiveText: '放弃修改',
+    negativeText: '继续编辑',
+    onPositiveClick: () => openFile(selectedPath.value as string),
+  })
+}
+
+async function onSave() {
+  if (!selectedPath.value || !dirty.value || saving.value) return
   saving.value = true
   try {
     await api.putFile(props.instanceId, selectedPath.value, content.value)
@@ -94,7 +113,21 @@ async function onSave() {
   }
 }
 
-onMounted(loadList)
+// Ctrl/Cmd+S saves instead of the browser's save-page dialog — the reflex
+// every config editor trains.
+function onKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    if (!selectedPath.value) return
+    event.preventDefault()
+    void onSave()
+  }
+}
+
+onMounted(() => {
+  void loadList()
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -110,8 +143,20 @@ onMounted(loadList)
         </n-button>
       </div>
       <n-spin :show="loadingList">
+        <n-alert v-if="listError" type="error" :bordered="false">
+          {{ listError }}
+          <n-button
+            size="small"
+            quaternary
+            type="primary"
+            :loading="loadingList"
+            @click="loadList"
+          >
+            重试
+          </n-button>
+        </n-alert>
         <n-empty
-          v-if="!loadingList && files.length === 0"
+          v-else-if="!loadingList && files.length === 0"
           description="没有找到 .cfg / .txt / .json 配置文件。先更新安装游戏文件，或确认安装目录正确。"
           size="small"
           style="padding: 32px 8px"
@@ -147,7 +192,8 @@ onMounted(loadList)
           <n-button
             size="small"
             :disabled="!selectedPath || loadingContent"
-            @click="selectedPath && openFile(selectedPath)"
+            :title="dirty ? '重新读取会丢弃未保存的修改' : undefined"
+            @click="onReload"
           >
             重新读取
           </n-button>
@@ -156,6 +202,7 @@ onMounted(loadList)
             type="primary"
             :disabled="!dirty"
             :loading="saving"
+            title="保存（Ctrl / Cmd + S）"
             @click="onSave"
           >
             <template #icon>
@@ -177,7 +224,8 @@ onMounted(loadList)
         />
       </n-spin>
       <n-text depth="3" style="font-size: 12px">
-        保存后通常需要重启服务器或执行 exec 对应配置才生效。
+        保存后通常需要重启服务器或执行 exec 对应配置才生效。编辑时按
+        Ctrl / Cmd + S 可快速保存。
       </n-text>
     </div>
   </div>

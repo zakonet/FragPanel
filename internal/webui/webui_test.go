@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -112,5 +113,97 @@ func TestCacheControlClassification(t *testing.T) {
 		if got := cacheControl(name); got != want {
 			t.Errorf("cacheControl(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestGzipAndPlainETagsDiffer(t *testing.T) {
+	handler := Handler()
+	target := hashedAssetPath(t)
+
+	plain := get(t, handler, target, nil)
+	zipped := get(t, handler, target, map[string]string{"Accept-Encoding": "gzip"})
+	if plain.Header().Get("ETag") == "" || plain.Header().Get("ETag") == zipped.Header().Get("ETag") {
+		t.Fatalf("plain ETag %q and gzip ETag %q must differ", plain.Header().Get("ETag"), zipped.Header().Get("ETag"))
+	}
+	// Revalidating the gzip variant with its own ETag is a 304; with
+	// the plain variant's ETag it must re-serve the gzipped body.
+	if rec := get(t, handler, target, map[string]string{
+		"Accept-Encoding": "gzip", "If-None-Match": zipped.Header().Get("ETag"),
+	}); rec.Code != http.StatusNotModified {
+		t.Errorf("gzip revalidation = %d, want 304", rec.Code)
+	}
+	if rec := get(t, handler, target, map[string]string{
+		"Accept-Encoding": "gzip", "If-None-Match": plain.Header().Get("ETag"),
+	}); rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Errorf("plain ETag on gzip request = %d/%q, want 200 gzip", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	if got := zipped.Header().Get("Vary"); !strings.Contains(got, "Accept-Encoding") {
+		t.Errorf("Vary = %q, want Accept-Encoding", got)
+	}
+}
+
+func TestAcceptsGzip(t *testing.T) {
+	cases := map[string]bool{
+		"":                    false,
+		"gzip":                true,
+		"br, gzip":            true,
+		"br":                  false,
+		"gzip;q=0":            false,
+		"gzip;q=0.0":          false,
+		"gzip;q=0.5":          true,
+		"*":                   true,
+		"*;q=0":               false,
+		"gzip;q=0, *;q=1":     false, // explicit refusal beats the wildcard
+		"GZIP":                true,
+		"deflate, gzip;q=1.0": true,
+	}
+	for header, want := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept-Encoding", header)
+		if got := acceptsGzip(req); got != want {
+			t.Errorf("acceptsGzip(%q) = %v, want %v", header, got, want)
+		}
+	}
+}
+
+func TestCompressibleSkipsAlreadyCompressed(t *testing.T) {
+	for _, typ := range []string{"text/html; charset=utf-8", "text/css", "text/javascript", "image/svg+xml", "application/json"} {
+		if !compressible(typ) {
+			t.Errorf("compressible(%q) = false, want true", typ)
+		}
+	}
+	for _, typ := range []string{"image/png", "image/jpeg", "image/webp", "font/woff2", "application/zip", "application/gzip", "application/octet-stream"} {
+		if compressible(typ) {
+			t.Errorf("compressible(%q) = true, want false (already compressed)", typ)
+		}
+	}
+}
+
+func TestInlineScriptHashes(t *testing.T) {
+	hashes := InlineScriptHashes()
+	if len(hashes) == 0 {
+		t.Fatal("no inline script hashes for index.html; CSP would block the theme script")
+	}
+	pattern := regexp.MustCompile(`^sha256-[A-Za-z0-9+/]{43}=$`)
+	for _, hash := range hashes {
+		if !pattern.MatchString(hash) {
+			t.Errorf("hash %q is not a sha256 CSP source", hash)
+		}
+	}
+}
+
+func TestHeadHashedAsset(t *testing.T) {
+	handler := Handler()
+	target := hashedAssetPath(t)
+	plain := get(t, handler, target, nil)
+
+	req := httptest.NewRequest(http.MethodHead, target, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD = %d with %d body bytes, want 200 empty", rec.Code, rec.Body.Len())
+	}
+	if rec.Header().Get("Content-Length") != plain.Header().Get("Content-Length") {
+		t.Errorf("HEAD Content-Length %q != GET %q", rec.Header().Get("Content-Length"), plain.Header().Get("Content-Length"))
 	}
 }

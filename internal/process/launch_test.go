@@ -101,3 +101,25 @@ func TestSteamCMDDir(t *testing.T) {
 		t.Fatalf("empty dir = %q", got)
 	}
 }
+
+func TestEnsureAllowRoundBackupFilesArg(t *testing.T) {
+	got := ensureAllowRoundBackupFilesArg([]string{"-dedicated", "-port", "27015"})
+	if strings.Join(got, " ") != "-dedicated -port 27015 -allow_round_backup_files" {
+		t.Fatalf("got %v", got)
+	}
+	// Duplicates collapse to one and the input is not modified.
+	in := []string{"-allow_round_backup_files", "-dedicated", "-allow_round_backup_files"}
+	got = ensureAllowRoundBackupFilesArg(in)
+	count := 0
+	for _, arg := range got {
+		if arg == "-allow_round_backup_files" {
+			count++
+		}
+	}
+	if count != 1 || len(in) != 3 || in[0] != "-allow_round_backup_files" {
+		t.Fatalf("got %v, input %v", got, in)
+	}
+	if args := defaultArgs(instance.Instance{Port: 27015}); !strings.Contains(strings.Join(args, " "), "-allow_round_backup_files") {
+		t.Fatalf("defaultArgs = %v, want -allow_round_backup_files", args)
+	}
+}

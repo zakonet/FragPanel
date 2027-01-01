@@ -201,7 +201,8 @@ async function onFileChosen(event: Event) {
       v-model:show="showClone"
       preset="card"
       title="克隆实例"
-      style="max-width: 520px"
+      style="width: 520px; max-width: calc(100vw - 32px)"
+      :mask-closable="!cloning"
     >
       <n-form label-placement="left" label-width="110">
         <n-form-item label="新实例名称">
@@ -232,7 +233,7 @@ async function onFileChosen(event: Event) {
       <template #footer>
         <n-space justify="end">
           <n-button @click="showClone = false">取消</n-button>
-          <n-button type="primary" :loading="cloning" @click="clone">
+          <n-button type="primary" :loading="cloning" :disabled="cloning" @click="clone">
             克隆
           </n-button>
         </n-space>

@@ -113,3 +113,87 @@ func TestHealthzIsPublicAndReportsVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityHeadersOnEveryResponse(t *testing.T) {
+	app, _, err := New(t.TempDir(), "test-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := app.Handler()
+
+	// SPA document, API (including the unauthenticated error), health
+	// check and a missing hashed asset all carry the headers.
+	for _, target := range []string{"/", "/spa-route", "/healthz", "/api/instances", "/assets/index-deadbeef.js"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		header := rec.Header()
+		if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("GET %s X-Content-Type-Options = %q, want nosniff", target, got)
+		}
+		if got := header.Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("GET %s X-Frame-Options = %q, want DENY", target, got)
+		}
+		if got := header.Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("GET %s Referrer-Policy = %q, want no-referrer", target, got)
+		}
+		csp := header.Get("Content-Security-Policy")
+		for _, want := range []string{
+			"default-src 'self'", "connect-src 'self'", "object-src 'none'",
+			"frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+			"style-src 'self' 'unsafe-inline'", // Naive UI css-render injects styles
+		} {
+			if !strings.Contains(csp, want) {
+				t.Errorf("GET %s CSP %q missing %q", target, csp, want)
+			}
+		}
+		// Scripts: same-origin plus the hashed inline theme script —
+		// no 'unsafe-inline'/'unsafe-eval', and no
+		// upgrade-insecure-requests (LAN panels run over plain HTTP).
+		scriptSrc := ""
+		for _, directive := range strings.Split(csp, "; ") {
+			if strings.HasPrefix(directive, "script-src ") {
+				scriptSrc = directive
+			}
+		}
+		if !strings.Contains(scriptSrc, "'self'") || !strings.Contains(scriptSrc, "'sha256-") {
+			t.Errorf("GET %s script-src = %q, want 'self' plus an inline-script hash", target, scriptSrc)
+		}
+		if strings.Contains(scriptSrc, "unsafe") {
+			t.Errorf("GET %s script-src = %q, must not allow unsafe scripts", target, scriptSrc)
+		}
+		if strings.Contains(csp, "upgrade-insecure-requests") {
+			t.Errorf("GET %s CSP must not force HTTPS: %q", target, csp)
+		}
+	}
+}
+
+func TestStaticGzipButAPINotCompressed(t *testing.T) {
+	app, _, err := New(t.TempDir(), "test-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := app.Handler()
+
+	// index.html is a static asset: gzipped on request, never cached
+	// beyond revalidation.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	spa := httptest.NewRecorder()
+	handler.ServeHTTP(spa, req)
+	if spa.Code != http.StatusOK || spa.Header().Get("Content-Encoding") != "gzip" {
+		t.Errorf("GET / with gzip = %d/%q, want 200 gzip", spa.Code, spa.Header().Get("Content-Encoding"))
+	}
+	if got := spa.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("GET / Cache-Control = %q, want no-cache", got)
+	}
+
+	// API JSON is not compressed (and neither is the SSE log stream,
+	// which shares this path): gzip applies to static assets only.
+	req = httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	api := httptest.NewRecorder()
+	handler.ServeHTTP(api, req)
+	if got := api.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("GET /healthz Content-Encoding = %q, want none", got)
+	}
+}

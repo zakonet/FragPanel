@@ -1,1 +1,0 @@
-import{Gr as e,Mn as t,j as n}from"./index-Cu33KwsB.js";function r(){let r=e(n,null);return r===null&&t(`use-dialog`,`No outer <n-dialog-provider /> founded.`),r}export{r as t};

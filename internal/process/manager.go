@@ -333,7 +333,7 @@ func (m *Manager) Delete(id string) error {
 }
 
 func defaultArgs(i instance.Instance) []string {
-	args := []string{"-dedicated", "-port", fmt.Sprint(i.Port), "+map", "de_dust2"}
+	args := []string{"-dedicated", allowRoundBackupFilesArg, "-port", fmt.Sprint(i.Port), "+map", "de_dust2"}
 	if i.GSLT != "" {
 		args = append(args, "+sv_setsteamaccount", i.GSLT)
 	}
@@ -407,7 +407,7 @@ func (m *Manager) Start(id string) (instance.Instance, error) {
 	if len(args) == 0 {
 		args = defaultArgs(i)
 	}
-	args = applyVACArg(args, i.Insecure)
+	args = ensureAllowRoundBackupFilesArg(applyVACArg(args, i.Insecure))
 	if home, err := os.UserHomeDir(); err == nil {
 		if err := ensureSteamClientLinks(home, steamCMDDir(i, m.managedSteamCMD)); err != nil {
 			m.appendLocked(rt, "warning: could not link steamclient.so into ~/.steam: "+err.Error())

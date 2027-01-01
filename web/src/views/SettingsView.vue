@@ -47,10 +47,32 @@ const retentionOptions = [
   { label: '30 天', value: 30 },
 ]
 const savingPanel = ref(false)
+const panelTried = ref(false)
+const panelNameInvalid = computed(
+  () => panelTried.value && !panelForm.panelName.trim(),
+)
+const sessionTtlInvalid = computed(
+  () =>
+    panelTried.value &&
+    (!panelForm.sessionTtlHours ||
+      panelForm.sessionTtlHours < 1 ||
+      panelForm.sessionTtlHours > 8760),
+)
 
 const passwordForm = reactive({ current: '', next: '', confirm: '' })
 const savingPassword = ref(false)
 const passwordError = ref('')
+const passwordTried = ref(false)
+const currentInvalid = computed(() => passwordTried.value && !passwordForm.current)
+const nextInvalid = computed(
+  () => passwordTried.value && passwordForm.next.length < 6,
+)
+const confirmInvalid = computed(
+  () =>
+    passwordTried.value &&
+    passwordForm.next.length >= 6 &&
+    passwordForm.next !== passwordForm.confirm,
+)
 
 const uptimeText = computed(() => {
   const seconds = system.value?.uptimeSeconds
@@ -88,18 +110,13 @@ async function load() {
 }
 
 async function onSavePanel() {
-  if (!panelForm.panelName.trim()) {
-    message.warning('请输入面板名称')
-    return
-  }
+  panelTried.value = true
   if (
-    !panelForm.sessionTtlHours ||
-    panelForm.sessionTtlHours < 1 ||
-    panelForm.sessionTtlHours > 8760
-  ) {
-    message.warning('会话有效期需在 1–8760 小时之间')
+    panelNameInvalid.value ||
+    sessionTtlInvalid.value ||
+    !panelForm.sessionTtlHours
+  )
     return
-  }
   savingPanel.value = true
   try {
     settings.value = await api.updateSettings({
@@ -117,24 +134,15 @@ async function onSavePanel() {
 
 async function onChangePassword() {
   passwordError.value = ''
-  if (!passwordForm.current) {
-    passwordError.value = '请输入当前密码'
-    return
-  }
-  if (passwordForm.next.length < 6) {
-    passwordError.value = '新密码至少 6 位'
-    return
-  }
-  if (passwordForm.next !== passwordForm.confirm) {
-    passwordError.value = '两次输入的新密码不一致'
-    return
-  }
+  passwordTried.value = true
+  if (currentInvalid.value || nextInvalid.value || confirmInvalid.value) return
   savingPassword.value = true
   try {
     await api.changePassword(passwordForm.current, passwordForm.next)
     passwordForm.current = ''
     passwordForm.next = ''
     passwordForm.confirm = ''
+    passwordTried.value = false
     message.success('密码已修改，其他登录会话已失效')
   } catch (err) {
     passwordError.value =
@@ -171,15 +179,27 @@ onMounted(load)
             label-placement="left"
             label-width="120"
             require-mark-placement="right-hanging"
+            @submit.prevent="onSavePanel"
           >
-            <n-form-item label="面板名称" path="panelName">
+            <n-form-item
+              label="面板名称"
+              path="panelName"
+              :validation-status="panelNameInvalid ? 'error' : undefined"
+              :feedback="panelNameInvalid ? '请输入面板名称' : undefined"
+            >
               <n-input
                 v-model:value="panelForm.panelName"
                 placeholder="显示在顶栏的名称"
                 style="width: 320px; max-width: 100%"
+                @keyup.enter="onSavePanel"
               />
             </n-form-item>
-            <n-form-item label="会话有效期" path="sessionTtlHours">
+            <n-form-item
+              label="会话有效期"
+              path="sessionTtlHours"
+              :validation-status="sessionTtlInvalid ? 'error' : undefined"
+              :feedback="sessionTtlInvalid ? '需在 1–8760 小时之间' : undefined"
+            >
               <n-space align="center" :size="8">
                 <n-input-number
                   v-model:value="panelForm.sessionTtlHours"
@@ -228,28 +248,46 @@ onMounted(load)
             require-mark-placement="right-hanging"
             @submit.prevent="onChangePassword"
           >
-            <n-form-item label="当前密码" path="current">
+            <n-form-item
+              label="当前密码"
+              path="current"
+              :validation-status="currentInvalid ? 'error' : undefined"
+              :feedback="currentInvalid ? '请输入当前密码' : undefined"
+            >
               <n-input
                 v-model:value="passwordForm.current"
                 type="password"
                 show-password-on="click"
+                autocomplete="current-password"
                 style="width: 320px; max-width: 100%"
               />
             </n-form-item>
-            <n-form-item label="新密码" path="next">
+            <n-form-item
+              label="新密码"
+              path="next"
+              :validation-status="nextInvalid ? 'error' : undefined"
+              :feedback="nextInvalid ? '新密码至少 6 位' : undefined"
+            >
               <n-input
                 v-model:value="passwordForm.next"
                 type="password"
                 show-password-on="click"
+                autocomplete="new-password"
                 placeholder="至少 6 位"
                 style="width: 320px; max-width: 100%"
               />
             </n-form-item>
-            <n-form-item label="确认新密码" path="confirm">
+            <n-form-item
+              label="确认新密码"
+              path="confirm"
+              :validation-status="confirmInvalid ? 'error' : undefined"
+              :feedback="confirmInvalid ? '两次输入的新密码不一致' : undefined"
+            >
               <n-input
                 v-model:value="passwordForm.confirm"
                 type="password"
                 show-password-on="click"
+                autocomplete="new-password"
                 style="width: 320px; max-width: 100%"
                 @keyup.enter="onChangePassword"
               />

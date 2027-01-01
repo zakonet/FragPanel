@@ -39,6 +39,7 @@ const loadError = ref('')
 const canEdit = computed(() => roleAtLeast('operator'))
 
 const showModal = ref(false)
+const formError = ref('')
 const saving = ref(false)
 const editingId = ref<string | null>(null)
 const form = reactive({
@@ -84,6 +85,7 @@ function openCreate() {
   form.action = 'restart'
   form.command = ''
   form.enabled = true
+  formError.value = ''
   showModal.value = true
 }
 
@@ -97,6 +99,7 @@ function openEdit(schedule: Schedule) {
   form.action = schedule.action
   form.command = schedule.command
   form.enabled = schedule.enabled
+  formError.value = ''
   showModal.value = true
 }
 
@@ -104,15 +107,30 @@ function onPresetChange(value: string) {
   if (value !== 'custom') form.cron = value
 }
 
+const nameInvalid = computed(() => formError.value !== '' && !form.name.trim())
+const cronInvalid = computed(
+  () => formError.value !== '' && form.cron.trim().split(/\s+/).filter(Boolean).length !== 5,
+)
+const commandInvalid = computed(
+  () => formError.value !== '' && form.action === 'rcon' && !form.command.trim(),
+)
+
 async function save() {
+  // Inline feedback under the offending field beats a toast that is gone
+  // before the user finds which field was wrong.
   if (!form.name.trim()) {
-    message.warning('请填写任务名称')
+    formError.value = '请填写任务名称'
+    return
+  }
+  if (form.cron.trim().split(/\s+/).filter(Boolean).length !== 5) {
+    formError.value = 'cron 需为 5 段：分 时 日 月 周，例如 0 4 * * *'
     return
   }
   if (form.action === 'rcon' && !form.command.trim()) {
-    message.warning('RCON 任务需要填写命令')
+    formError.value = 'RCON 任务需要填写命令'
     return
   }
+  formError.value = ''
   saving.value = true
   try {
     const input = {
@@ -133,7 +151,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '保存失败')
+    formError.value = err instanceof Error ? err.message : '保存失败'
   } finally {
     saving.value = false
   }
@@ -195,12 +213,19 @@ onMounted(load)
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">
         {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load">
+          重试
+        </n-button>
       </n-alert>
       <n-empty
         v-else-if="schedules.length === 0"
         description="还没有定时任务。常见的用法是每天凌晨自动重启一次。"
         style="padding: 32px 0"
-      />
+      >
+        <template v-if="canEdit" #extra>
+          <n-button type="primary" size="small" @click="openCreate">新建任务</n-button>
+        </template>
+      </n-empty>
       <div v-else class="schedule-list">
         <div v-for="schedule in schedules" :key="schedule.id" class="schedule-row">
           <div class="schedule-main">
@@ -235,6 +260,8 @@ onMounted(load)
               v-if="canEdit"
               size="small"
               quaternary
+              :title="`编辑「${schedule.name}」`"
+              :aria-label="`编辑定时任务 ${schedule.name}`"
               @click="openEdit(schedule)"
             >
               <template #icon>
@@ -246,6 +273,8 @@ onMounted(load)
               size="small"
               quaternary
               type="error"
+              :title="`删除「${schedule.name}」（可撤销）`"
+              :aria-label="`删除定时任务 ${schedule.name}`"
               @click="onDelete(schedule)"
             >
               <template #icon>
@@ -261,11 +290,28 @@ onMounted(load)
       v-model:show="showModal"
       preset="card"
       :title="editingId ? '编辑定时任务' : '新建定时任务'"
-      style="max-width: 520px"
+      style="width: 520px; max-width: calc(100vw - 32px)"
+      :mask-closable="!saving"
     >
-      <n-form label-placement="left" label-width="90">
-        <n-form-item label="名称">
-          <n-input v-model:value="form.name" placeholder="例如：每日重启" />
+      <n-alert
+        v-if="formError"
+        type="error"
+        :bordered="false"
+        style="margin-bottom: 14px"
+      >
+        {{ formError }}
+      </n-alert>
+      <n-form label-placement="left" label-width="90" @submit.prevent="save">
+        <n-form-item
+          label="名称"
+          :validation-status="nameInvalid ? 'error' : undefined"
+          :feedback="nameInvalid ? '请填写任务名称' : undefined"
+        >
+          <n-input
+            v-model:value="form.name"
+            placeholder="例如：每日重启"
+            @keyup.enter="save"
+          />
         </n-form-item>
         <n-form-item label="执行时间">
           <n-select
@@ -274,20 +320,33 @@ onMounted(load)
             @update:value="onPresetChange"
           />
         </n-form-item>
-        <n-form-item label="cron">
+        <n-form-item
+          label="cron"
+          :validation-status="cronInvalid ? 'error' : undefined"
+          :feedback="cronInvalid ? '需为 5 段：分 时 日 月 周' : undefined"
+        >
           <n-input
             v-model:value="form.cron"
+            class="mono"
             placeholder="分 时 日 月 周，例如 0 4 * * *"
             :disabled="form.preset !== 'custom'"
+            @keyup.enter="save"
           />
         </n-form-item>
         <n-form-item label="动作">
           <n-select v-model:value="form.action" :options="actionOptions" />
         </n-form-item>
-        <n-form-item v-if="form.action === 'rcon'" label="RCON 命令">
+        <n-form-item
+          v-if="form.action === 'rcon'"
+          label="RCON 命令"
+          :validation-status="commandInvalid ? 'error' : undefined"
+          :feedback="commandInvalid ? '请填写要执行的命令' : undefined"
+        >
           <n-input
             v-model:value="form.command"
+            class="mono"
             placeholder="例如：say 服务器将在 1 分钟后重启"
+            @keyup.enter="save"
           />
         </n-form-item>
         <n-form-item label="启用">

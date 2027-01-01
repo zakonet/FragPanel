@@ -247,9 +247,15 @@ onMounted(() => void load())
       <n-card v-else size="small" class="fp-enter">
         <n-empty
           v-if="!loading && users.length === 0"
-          description="暂无用户"
+          description="暂无用户。新建账号后，对方即可用该用户名登录面板。"
           style="padding: 32px 0"
-        />
+        >
+          <template #extra>
+            <n-button type="primary" size="small" @click="openCreate">
+              新建用户
+            </n-button>
+          </template>
+        </n-empty>
         <n-list v-else class="fp-stagger">
           <n-list-item v-for="user in users" :key="user.username">
             <div class="user-row">

@@ -1,16 +1,22 @@
 package server
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	runtimepkg "runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/zakonet/FragPanel/internal/instance"
+	"github.com/zakonet/FragPanel/internal/rcon"
 )
 
 func TestValidDemoFileName(t *testing.T) {
@@ -191,5 +197,188 @@ func TestStartStopDemoValidation(t *testing.T) {
 	app.stopDemo(stop, demoRequest(item.ID, "", ""))
 	if stop.Code != http.StatusConflict {
 		t.Fatalf("stop while stopped status = %d", stop.Code)
+	}
+}
+
+func TestDemoCommandsAndOutputCheck(t *testing.T) {
+	want := []string{"sv_hibernate_when_empty 0", "tv_enable 1", "tv_record finals"}
+	got := demoStartCommands("finals")
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("demoStartCommands = %v, want %v", got, want)
+	}
+	if demoStopCommand != "tv_stoprecord" {
+		t.Fatalf("demoStopCommand = %q", demoStopCommand)
+	}
+	for _, okOutput := range []string{"", "tv_enable = 1", "Recording to finals.dem", "Completed demo, recording time 12.3"} {
+		if err := demoOutputError("tv_record finals", okOutput); err != nil {
+			t.Errorf("output %q: unexpected error %v", okOutput, err)
+		}
+	}
+	for _, badOutput := range []string{
+		"Unknown command 'record'",
+		"TV demo recording is not enabled",
+		"Not recording a demo.",
+		"Already recording a demo",
+	} {
+		if err := demoOutputError("tv_record finals", badOutput); err == nil {
+			t.Errorf("output %q: expected error", badOutput)
+		}
+	}
+}
+
+// fakeDemoRCON answers Source RCON like CS2 (output under the
+// sentinel ID) and records every exec command. replies maps a
+// command prefix to its output; status refreshes get a status reply.
+type fakeDemoRCON struct {
+	mu       sync.Mutex
+	commands []string
+	replies  map[string]string
+}
+
+func (f *fakeDemoRCON) setReply(prefix, output string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.replies[prefix] = output
+}
+
+func (f *fakeDemoRCON) recorded() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.commands...)
+}
+
+func readDemoRCONPacket(conn net.Conn) (rcon.Packet, error) {
+	var header [4]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		return rcon.Packet{}, err
+	}
+	n := int(binary.LittleEndian.Uint32(header[:]))
+	data := make([]byte, 4+n)
+	copy(data[:4], header[:])
+	if _, err := io.ReadFull(conn, data[4:]); err != nil {
+		return rcon.Packet{}, err
+	}
+	return rcon.DecodePacket(data)
+}
+
+func startFakeDemoRCON(t *testing.T, fake *fakeDemoRCON) (int, func()) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				for {
+					packet, err := readDemoRCONPacket(conn)
+					if err != nil {
+						return
+					}
+					switch packet.Type {
+					case 3: // auth
+						_, _ = conn.Write(rcon.EncodePacket(rcon.Packet{ID: packet.ID, Type: 0}))
+						_, _ = conn.Write(rcon.EncodePacket(rcon.Packet{ID: packet.ID, Type: 2}))
+					case 2: // exec; sentinel follows
+						sentinel, err := readDemoRCONPacket(conn)
+						if err != nil {
+							return
+						}
+						fake.mu.Lock()
+						fake.commands = append(fake.commands, packet.Payload)
+						output := ""
+						if packet.Payload == "status" {
+							output = "hostname: Arena\nmap     : de_dust2\nplayers : 0 humans, 0 bots (10 max)\n"
+						}
+						for prefix, reply := range fake.replies {
+							if strings.HasPrefix(packet.Payload, prefix) {
+								output = reply
+							}
+						}
+						fake.mu.Unlock()
+						_, _ = conn.Write(rcon.EncodePacket(rcon.Packet{ID: sentinel.ID, Type: 0, Payload: output}))
+						_, _ = conn.Write(rcon.EncodePacket(rcon.Packet{ID: sentinel.ID, Type: 0}))
+						_, _ = conn.Write(rcon.EncodePacket(rcon.Packet{ID: sentinel.ID, Type: 0, Payload: "\x00\x01"}))
+					}
+				}
+			}(conn)
+		}
+	}()
+	return listener.Addr().(*net.TCPAddr).Port, func() { _ = listener.Close() }
+}
+
+func TestStartStopDemoViaGOTV(t *testing.T) {
+	if runtimepkg.GOOS == "windows" {
+		t.Skip("uses a POSIX shell executable")
+	}
+	app, _, err := New(t.TempDir(), "test-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeDemoRCON{replies: map[string]string{
+		"tv_record":     "Recording to finals.dem",
+		"tv_stoprecord": "Completed demo, recording time 1.0",
+	}}
+	port, closeFake := startFakeDemoRCON(t, fake)
+	defer closeFake()
+	defer rcon.CloseAll()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "server.sh")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nwhile :; do sleep 0.1; done\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	item, err := app.manager.Create(instance.Instance{
+		Name: "demo-live", Dir: dir, Executable: exe, Port: port, RCONPassword: "pw",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.manager.Start(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = app.manager.Stop(item.ID) }()
+
+	start := httptest.NewRecorder()
+	app.startDemo(start, demoRequest(item.ID, "", `{"name":"finals"}`))
+	if start.Code != http.StatusOK || !strings.Contains(start.Body.String(), `"name":"finals.dem"`) {
+		t.Fatalf("start demo = %d %s", start.Code, start.Body.String())
+	}
+	// Background status refresh also queries cvars over the same
+	// RCON; only the demo sequence is asserted, in order.
+	var demoCommands []string
+	for _, command := range fake.recorded() {
+		if strings.HasPrefix(command, "sv_hibernate") || strings.HasPrefix(command, "tv_") {
+			demoCommands = append(demoCommands, command)
+		}
+	}
+	want := []string{"sv_hibernate_when_empty 0", "tv_enable 1", "tv_record finals"}
+	if strings.Join(demoCommands, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("RCON commands = %v, want %v", demoCommands, want)
+	}
+
+	stop := httptest.NewRecorder()
+	app.stopDemo(stop, demoRequest(item.ID, "", ""))
+	if stop.Code != http.StatusOK {
+		t.Fatalf("stop demo = %d %s", stop.Code, stop.Body.String())
+	}
+
+	// A rejected tv_record (GOTV off / unknown command) must not be
+	// reported as ok.
+	fake.setReply("tv_record", "Unknown command 'tv_record'")
+	rejected := httptest.NewRecorder()
+	app.startDemo(rejected, demoRequest(item.ID, "", `{"name":"finals"}`))
+	if rejected.Code != http.StatusConflict || strings.Contains(rejected.Body.String(), `"ok":true`) {
+		t.Fatalf("rejected start = %d %s, want 409 without ok", rejected.Code, rejected.Body.String())
+	}
+	fake.setReply("tv_stoprecord", "Not recording a demo.")
+	rejectedStop := httptest.NewRecorder()
+	app.stopDemo(rejectedStop, demoRequest(item.ID, "", ""))
+	if rejectedStop.Code != http.StatusConflict || strings.Contains(rejectedStop.Body.String(), `"ok":true`) {
+		t.Fatalf("rejected stop = %d %s, want 409 without ok", rejectedStop.Code, rejectedStop.Body.String())
 	}
 }

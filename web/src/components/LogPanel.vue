@@ -52,6 +52,8 @@ const query = ref('')
 const searching = ref(false)
 // Non-null while showing server-side search results instead of the live tail.
 const searchResults = ref<LogLine[] | null>(null)
+/** Query the current server results belong to; editing it invalidates them. */
+const searchedQuery = ref('')
 const atBottom = ref(true)
 const paused = ref(false)
 // Merge SteamCMD progress spam into one progress-bar row and fold
@@ -169,7 +171,10 @@ async function searchOnServer() {
   searching.value = true
   try {
     const result = await featuresApi.searchLogs(props.instanceId, needle)
+    // The user may have edited the query while this was in flight.
+    if (query.value.trim() !== needle) return
     searchResults.value = result.lines
+    searchedQuery.value = needle
   } catch (err) {
     message.error(err instanceof Error ? err.message : '搜索失败')
   } finally {
@@ -180,7 +185,17 @@ async function searchOnServer() {
 function clearSearch() {
   query.value = ''
   searchResults.value = null
+  searchedQuery.value = ''
 }
+
+// Editing the query after a server search must not keep showing the old
+// result set as if it matched the new text.
+watch(query, (value) => {
+  if (searchResults.value && value.trim() !== searchedQuery.value) {
+    searchResults.value = null
+    searchedQuery.value = ''
+  }
+})
 
 let source: EventSource | null = null
 let replaying = true
@@ -345,6 +360,7 @@ onBeforeUnmount(() => {
           placeholder="搜索日志（输入即过滤，回车查服务器）"
           style="width: 300px; max-width: 60vw"
           @keyup.enter="searchOnServer"
+          @keyup.esc="clearSearch"
           @clear="clearSearch"
         >
           <template #prefix>

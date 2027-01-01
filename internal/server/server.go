@@ -250,7 +250,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/audit", s.requireRole(store.RoleAdmin, s.listAudit))
 	audited := s.auditMiddleware(api)
 	spa := webui.Handler()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", http.MethodGet)
@@ -271,7 +271,59 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		spa.ServeHTTP(w, r)
+	}))
+}
+
+// securityHeaders sets hardening headers on every response — SPA, API,
+// SSE stream and error alike. Headers are set before the handler runs,
+// so streaming and download responses carry them too; no handler
+// overrides them.
+//
+// The CSP is tuned to the embedded Vue SPA: scripts and connections
+// (fetch + the log EventSource) are same-origin only, the one inline
+// pre-paint theme script in index.html is allowed by its sha256 hash
+// (computed from the embedded file, so frontend rebuilds stay correct),
+// and style-src keeps 'unsafe-inline' because Naive UI's css-render
+// injects <style> elements at runtime and Vue binds inline styles.
+// There is deliberately no upgrade-insecure-requests: panels are
+// commonly served over plain HTTP on a LAN. Gzip is handled inside
+// webui for static assets only, so API JSON and the SSE log stream are
+// never compressed.
+func securityHeaders(next http.Handler) http.Handler {
+	csp := contentSecurityPolicy()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("X-Frame-Options", "DENY")
+		header.Set("Referrer-Policy", "no-referrer")
+		header.Set("Content-Security-Policy", csp)
+		header.Set("Cross-Origin-Opener-Policy", "same-origin")
+		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		next.ServeHTTP(w, r)
 	})
+}
+
+func contentSecurityPolicy() string {
+	scriptSrc := "'self'"
+	for _, hash := range webui.InlineScriptHashes() {
+		scriptSrc += " '" + hash + "'"
+	}
+	return strings.Join([]string{
+		"default-src 'self'",
+		"script-src " + scriptSrc,
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data: blob:",
+		"font-src 'self' data:",
+		"connect-src 'self'",
+		"media-src 'self' blob:",
+		"worker-src 'self' blob:",
+		"manifest-src 'self'",
+		"object-src 'none'",
+		"frame-src 'none'",
+		"frame-ancestors 'none'",
+		"base-uri 'self'",
+		"form-action 'self'",
+	}, "; ")
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NText } from 'naive-ui'
 import { ApiError, api } from '../api/client'
@@ -12,8 +12,14 @@ const password = ref('')
 const loading = ref(false)
 const error = ref('')
 const errorShake = ref(0)
+const triedSubmit = ref(false)
+const usernameInvalid = computed(() => triedSubmit.value && !username.value.trim())
+const passwordInvalid = computed(() => triedSubmit.value && !password.value)
+const passwordInput = ref<{ focus: () => void } | null>(null)
 
 async function onSubmit() {
+  if (loading.value) return
+  triedSubmit.value = true
   if (!username.value.trim()) {
     error.value = '请输入用户名'
     errorShake.value += 1
@@ -61,25 +67,37 @@ async function onSubmit() {
         {{ error }}
       </n-alert>
       <n-form style="margin-top: 20px" @submit.prevent="onSubmit">
-        <n-form-item label="用户名" :show-feedback="false">
+        <n-form-item
+          label="用户名"
+          :validation-status="usernameInvalid ? 'error' : undefined"
+          :feedback="usernameInvalid ? '请输入用户名' : undefined"
+          :show-feedback="usernameInvalid"
+        >
           <n-input
             v-model:value="username"
             placeholder="admin"
             autocomplete="username" inputmode="text" enterkeyhint="next"
-            @keyup.enter="onSubmit"
+            :disabled="loading"
+            @update:value="error = ''"
+            @keyup.enter="passwordInput?.focus()"
           />
         </n-form-item>
         <n-form-item
           label="密码"
-          :show-feedback="false"
+          :validation-status="passwordInvalid ? 'error' : undefined"
+          :feedback="passwordInvalid ? '请输入密码' : undefined"
+          :show-feedback="passwordInvalid"
           style="margin-top: 12px"
         >
           <n-input
+            ref="passwordInput"
             v-model:value="password"
             type="password"
             show-password-on="click"
             placeholder="请输入密码" autocomplete="current-password" enterkeyhint="go"
             autofocus
+            :disabled="loading"
+            @update:value="error = ''"
             @keyup.enter="onSubmit"
           />
         </n-form-item>

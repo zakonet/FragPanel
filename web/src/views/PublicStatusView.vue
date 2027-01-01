@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NAlert, NCard, NDescriptions, NDescriptionsItem, NSpin, NTag, NText } from 'naive-ui'
+import {
+  NAlert,
+  NButton,
+  NCard,
+  NDescriptions,
+  NDescriptionsItem,
+  NIcon,
+  NSkeleton,
+  NSpin,
+  NTag,
+  NText,
+} from 'naive-ui'
+import { RefreshOutline } from '@vicons/ionicons5'
 import { STATUS_LABELS, type InstanceStatus } from '../api/client'
 import { featuresApi, type PublicStatus } from '../api/features'
 
@@ -9,6 +21,8 @@ const props = defineProps<{ token: string }>()
 const status = ref<PublicStatus | null>(null)
 const loading = ref(true)
 const error = ref('')
+/** A poll failure after a good load: keep showing the last data. */
+const staleError = ref('')
 let timer: number | undefined
 
 const statusLabel = computed(() => {
@@ -42,11 +56,13 @@ async function load(silent = false) {
   try {
     status.value = await featuresApi.publicStatus(props.token)
     error.value = ''
+    staleError.value = ''
   } catch (err) {
-    error.value =
-      err instanceof Error && err.message
-        ? err.message
-        : '链接无效或已被撤销'
+    const text =
+      err instanceof Error && err.message ? err.message : '链接无效或已被撤销'
+    // Never blank a working status page because one 15s poll hiccuped.
+    if (status.value) staleError.value = text
+    else error.value = text
   } finally {
     loading.value = false
   }
@@ -64,9 +80,26 @@ onBeforeUnmount(() => window.clearInterval(timer))
 
 <template>
   <div class="public-status">
-    <n-spin :show="loading">
-      <n-alert v-if="error" type="error" :bordered="false">
-        {{ error }}
+    <div v-if="loading && !status && !error" class="status-card" aria-hidden="true">
+      <n-skeleton height="28px" width="55%" :sharp="false" />
+      <n-skeleton height="18px" style="margin-top: 22px" :sharp="false" />
+      <n-skeleton height="18px" style="margin-top: 14px" :sharp="false" />
+      <n-skeleton height="18px" width="70%" style="margin-top: 14px" :sharp="false" />
+    </div>
+    <n-spin v-else :show="loading">
+      <n-alert v-if="error && !status" type="error" :bordered="false" title="无法显示服务器状态">
+        <div>{{ error }}</div>
+        <n-text depth="3" style="font-size: 12.5px">
+          如果链接是刚复制的，请确认复制完整；链接被撤销后需要管理员重新生成。
+        </n-text>
+        <div style="margin-top: 10px">
+          <n-button size="small" :loading="loading" @click="load()">
+            <template #icon>
+              <n-icon><refresh-outline /></n-icon>
+            </template>
+            重试
+          </n-button>
+        </div>
       </n-alert>
       <n-card v-else-if="status" size="large" class="status-card">
         <template #header>
@@ -86,10 +119,26 @@ onBeforeUnmount(() => window.clearInterval(timer))
             <span class="mono">{{ status.port }}</span>
           </n-descriptions-item>
         </n-descriptions>
-        <n-text depth="3" class="status-updated">
-          更新于 {{ new Date(status.updatedAt).toLocaleString('zh-CN') }} ·
-          每 15 秒自动刷新
-        </n-text>
+        <n-alert
+          v-if="staleError"
+          type="warning"
+          :bordered="false"
+          style="margin-top: 14px"
+        >
+          刷新失败（{{ staleError }}），以下为上次数据，正在自动重试。
+        </n-alert>
+        <div class="status-foot">
+          <n-text depth="3" class="status-updated">
+            更新于 {{ new Date(status.updatedAt).toLocaleString('zh-CN') }} ·
+            每 15 秒自动刷新
+          </n-text>
+          <n-button size="tiny" quaternary :loading="loading" @click="load()">
+            <template #icon>
+              <n-icon><refresh-outline /></n-icon>
+            </template>
+            立即刷新
+          </n-button>
+        </div>
       </n-card>
     </n-spin>
   </div>
@@ -116,8 +165,19 @@ onBeforeUnmount(() => window.clearInterval(timer))
 }
 
 .status-updated {
-  display: block;
-  margin-top: 16px;
   font-size: 12.5px;
+}
+
+.status-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.status-name {
+  overflow-wrap: anywhere;
 }
 </style>

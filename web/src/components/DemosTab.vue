@@ -231,6 +231,9 @@ onMounted(load)
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">
         {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load()">
+          重试
+        </n-button>
       </n-alert>
       <n-empty
         v-else-if="demos.length === 0"

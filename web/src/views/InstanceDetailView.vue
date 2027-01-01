@@ -287,6 +287,11 @@ onBeforeUnmount(() => {
               type="error"
               ghost
               :disabled="instance.status !== 'stopped'"
+              :title="
+                instance.status !== 'stopped'
+                  ? '实例运行中不能删除，请先停止'
+                  : undefined
+              "
               @click="onDelete"
             >
               <template #icon>

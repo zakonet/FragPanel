@@ -126,8 +126,11 @@ func TestQuickCreateWritesSafeServerConfig(t *testing.T) {
 		}
 	}
 	autoexec, err := os.ReadFile(filepath.Join(dir, "game", "csgo", "cfg", "autoexec.cfg"))
-	if err != nil || !strings.Contains(string(autoexec), "tv_enable 0") {
-		t.Fatalf("autoexec.cfg = %q, err=%v", autoexec, err)
+	if err != nil || !strings.Contains(string(autoexec), "tv_enable 1") || strings.Contains(string(autoexec), "tv_enable 0") {
+		t.Fatalf("autoexec.cfg = %q, err=%v, want GOTV enabled for tv_record", autoexec, err)
+	}
+	if !strings.Contains(created.Body.String(), `"-allow_round_backup_files"`) {
+		t.Fatalf("quick-create args missing -allow_round_backup_files: %s", created.Body.String())
 	}
 	// The response must redact the GSLT in args (viewer-visible),
 	// while the stored instance keeps the real token for launch.

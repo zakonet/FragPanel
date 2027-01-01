@@ -15,7 +15,6 @@ import {
   NSwitch,
   NTag,
   NText,
-  useMessage,
 } from 'naive-ui'
 import { RefreshOutline } from '@vicons/ionicons5'
 import type { InstanceStatus } from '../api/client'
@@ -27,8 +26,6 @@ import {
 } from '../api/features2'
 
 const props = defineProps<{ instanceId: string; status: InstanceStatus }>()
-
-const message = useMessage()
 
 const samples = ref<MetricSample[]>([])
 const running = ref(false)
@@ -195,7 +192,6 @@ async function load(silent = false) {
   } catch (err) {
     if (!silent) {
       loadError.value = err instanceof Error ? err.message : '加载监控数据失败'
-      message.error(loadError.value)
     }
     // Silent polling stays quiet; manual refresh surfaces the error.
   } finally {
@@ -252,6 +248,9 @@ onBeforeUnmount(() => window.clearInterval(timer))
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">
         {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load()">
+          重试
+        </n-button>
       </n-alert>
       <template v-else>
         <n-empty

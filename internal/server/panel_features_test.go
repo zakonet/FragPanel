@@ -358,6 +358,16 @@ func TestWorkshopApplyArgs(t *testing.T) {
 	if items := deleted["items"].([]any); len(items) != 2 {
 		t.Fatalf("after delete = %v", deleted)
 	}
+	// Deleting the applied map must also remove +host_workshop_map
+	// from the launch args, or the next start hosts it again.
+	if deleted["argsCleaned"] != true {
+		t.Fatalf("argsCleaned = %v, want true", deleted["argsCleaned"])
+	}
+	got = decodeBody(t, apiRequest(handler, cookie, http.MethodGet, "/api/instances/"+id, ""))
+	argsJSON, _ = json.Marshal(got["args"])
+	if strings.Contains(string(argsJSON), "host_workshop_map") || strings.Contains(string(argsJSON), `"999"`) {
+		t.Fatalf("args after workshop delete still reference deleted map: %s", argsJSON)
+	}
 
 	restarted, _, err := New(dataDir, "ignored")
 	if err != nil {
@@ -526,13 +536,25 @@ func TestBackupImportRestore(t *testing.T) {
 	otherDir := filepath.Join(root, "other")
 	other := createTestInstance(t, handler, cookie, fmt.Sprintf(`{"name":"other","dir":%q,"port":27100}`, otherDir))
 	otherID := other["id"].(string)
+	// The backup carries port 27015, still used by the original
+	// instance: restore must reject the conflict, not silently leave
+	// two instances on one port.
 	restoreBody, _ := json.Marshal(map[string]any{"backup": backup})
+	if conflict := apiRequest(handler, cookie, http.MethodPost, "/api/instances/"+otherID+"/restore", string(restoreBody)); conflict.Code != http.StatusConflict {
+		t.Fatalf("restore with conflicting port = %d %s, want 409", conflict.Code, conflict.Body.String())
+	}
+	unchanged := decodeBody(t, apiRequest(handler, cookie, http.MethodGet, "/api/instances/"+otherID, ""))
+	if unchanged["name"] != "other" || unchanged["port"] != float64(27100) {
+		t.Fatalf("conflicting restore modified instance: %v", unchanged)
+	}
+	backup["instance"].(map[string]any)["port"] = float64(27101)
+	restoreBody, _ = json.Marshal(map[string]any{"backup": backup})
 	restoredResp := apiRequest(handler, cookie, http.MethodPost, "/api/instances/"+otherID+"/restore", string(restoreBody))
 	if restoredResp.Code != http.StatusOK {
 		t.Fatalf("restore: %d %s", restoredResp.Code, restoredResp.Body.String())
 	}
 	restoredOther := decodeBody(t, restoredResp)
-	if restoredOther["name"] != "arena" || restoredOther["dir"] != otherDir || restoredOther["port"] != float64(27015) {
+	if restoredOther["name"] != "arena" || restoredOther["dir"] != otherDir || restoredOther["port"] != float64(27101) {
 		t.Fatalf("restored other = %v", restoredOther)
 	}
 	content, err = os.ReadFile(filepath.Join(otherDir, "game", "csgo", "cfg", "server.cfg"))

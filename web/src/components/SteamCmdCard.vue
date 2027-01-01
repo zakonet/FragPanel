@@ -124,6 +124,9 @@ onBeforeUnmount(() => window.clearInterval(timer))
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">
         {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load">
+          重试
+        </n-button>
       </n-alert>
       <template v-else-if="status">
         <n-alert

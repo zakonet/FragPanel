@@ -85,6 +85,26 @@ func applyVACArg(args []string, insecure bool) []string {
 	return out
 }
 
+// allowRoundBackupFilesArg permits mp_backup_restore_load_file to
+// load per-round backup files (referee round redo). CS2 refuses the
+// restore without it, so it is part of the default launch arguments.
+const allowRoundBackupFilesArg = "-allow_round_backup_files"
+
+// ensureAllowRoundBackupFilesArg normalizes launch arguments to carry
+// exactly one -allow_round_backup_files, so instances created before
+// it became a default (or with hand-written args) still get working
+// round-backup restore. The input slice is not modified.
+func ensureAllowRoundBackupFilesArg(args []string) []string {
+	out := make([]string, 0, len(args)+1)
+	for _, arg := range args {
+		if arg == allowRoundBackupFilesArg {
+			continue
+		}
+		out = append(out, arg)
+	}
+	return append(out, allowRoundBackupFilesArg)
+}
+
 // steamCMDDir resolves the directory that contains the SteamCMD install
 // (with its linux32/linux64 subdirectories) for an instance, preferring an
 // explicitly configured path over the panel-managed install.

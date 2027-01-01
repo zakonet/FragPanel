@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func validDemoFileName(name string) bool {
 	return demoNamePattern.MatchString(name)
 }
 
-// normalizeDemoRecordName validates a recording name for "record <name>":
+// normalizeDemoRecordName validates a recording name for "tv_record <name>":
 // an optional .dem suffix is stripped and only safe characters are allowed,
 // so the name cannot inject extra RCON commands.
 func normalizeDemoRecordName(name string) (string, error) {
@@ -151,6 +152,59 @@ func (s *Server) listDemos(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// demoStartCommands is the RCON sequence that starts a GOTV demo
+// recording. CS2 has no client-style "record"/"stop" commands on a
+// dedicated server (verified on a real server: they answer "unknown
+// command"); GOTV recording is tv_record/tv_stoprecord and needs GOTV
+// enabled. sv_hibernate_when_empty 0 wakes a hibernating empty server
+// first so the recording actually starts instead of queuing behind
+// hibernation, then tv_enable 1 makes sure GOTV is on even when the
+// instance was configured before autoexec started enabling it.
+func demoStartCommands(name string) []string {
+	return []string{
+		"sv_hibernate_when_empty 0",
+		"tv_enable 1",
+		"tv_record " + name,
+	}
+}
+
+const demoStopCommand = "tv_stoprecord"
+
+// demoFailureMarkers are substrings (lowercase) that mark a GOTV
+// command as rejected in its RCON output. RCON itself succeeds even
+// when the console command does not exist or GOTV is off, so without
+// this check the panel reported ok for recordings that never started.
+var demoFailureMarkers = []string{
+	"unknown command",
+	"not enabled",
+	"not recording",
+	"already recording",
+	"no demo",
+	"failed",
+	"error",
+	"cannot",
+	"can't",
+	"invalid",
+}
+
+// demoOutputError returns an error when a demo command's RCON output
+// shows the server rejected it; empty or unremarkable output is
+// success (CS2 often answers cvar sets and tv_record with little or
+// nothing).
+func demoOutputError(command, output string) error {
+	lower := strings.ToLower(output)
+	for _, marker := range demoFailureMarkers {
+		if strings.Contains(lower, marker) {
+			detail := strings.TrimSpace(output)
+			if detail == "" {
+				detail = marker
+			}
+			return fmt.Errorf("%s failed: %s", command, detail)
+		}
+	}
+	return nil
+}
+
 func (s *Server) startDemo(w http.ResponseWriter, r *http.Request) {
 	item, err := s.manager.Get(r.PathValue("id"))
 	if err != nil {
@@ -177,12 +231,21 @@ func (s *Server) startDemo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "instance is not running")
 		return
 	}
-	output, ok := s.execRCON(w, item.ID, "record "+name)
-	if !ok {
-		return
+	commands := demoStartCommands(name)
+	var output string
+	for _, command := range commands {
+		var ok bool
+		output, ok = s.execRCON(w, item.ID, command)
+		if !ok {
+			return
+		}
+		if err := demoOutputError(command, output); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "name": name + ".dem", "output": output,
+		"ok": true, "name": name + ".dem", "output": output, "commands": commands,
 	})
 }
 
@@ -196,8 +259,12 @@ func (s *Server) stopDemo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "instance is not running")
 		return
 	}
-	output, ok := s.execRCON(w, item.ID, "stop")
+	output, ok := s.execRCON(w, item.ID, demoStopCommand)
 	if !ok {
+		return
+	}
+	if err := demoOutputError(demoStopCommand, output); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": output})

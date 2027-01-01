@@ -170,6 +170,7 @@ onBeforeUnmount(() => {
           clearable
           placeholder="搜索实例（ / ）"
           class="search-input" style="width: 200px"
+          @keyup.esc="query = ''"
         >
           <template #prefix>
             <n-icon><search-outline /></n-icon>
@@ -269,8 +270,11 @@ onBeforeUnmount(() => {
             class="instance-card"
             tabindex="0"
             :title="`打开「${inst.name}」详情`"
+            role="button"
+            :aria-label="`打开实例 ${inst.name} 的详情`"
             @click="openDetail(inst)"
             @keydown.enter="openDetail(inst)"
+            @keydown.space.prevent="openDetail(inst)"
           >
             <template #header>
               <div class="card-head">

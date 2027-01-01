@@ -77,13 +77,22 @@ GitHub 仓库和当前版本后，市场里也会出现它的更新提醒。
 （暂停热身计时+喊话）与强制开赛、重置比赛、回合备份与指定回合重打、
 教练位开关、GOTV 观战延迟、裁判全服公告；顶部显示比赛状态（最大回合、
 加时、暂停、观战延迟等 cvar 与 `status` 输出）。原生 CS2 没有 ready/刀局
-系统，完整体验仍需比赛插件；回合重打依赖先开启回合备份。
+系统，完整体验仍需比赛插件；回合重打依赖先开启回合备份，且启动参数
+默认带 `-allow_round_backup_files`（否则 CS2 拒绝加载回合备份文件）。
+CS2 也没有 `timeout_ct` / `timeout_t` 命令：原生战术暂停由队伍自己
+发起、受 `mp_team_timeout_time` / `mp_team_timeout_max` 约束，裁判页的
+CT/T 战术暂停用 `mp_pause_match` + 全服公告实现（不消耗队伍暂停次数、
+不自动恢复，恢复用「恢复比赛」）。
 
 ## Demo 录制
 
 「Demo」页签可开始/停止录制、开关自动录制标记，并列出实例目录下的
-`.dem` 文件供下载或删除。录制命令为 `record <name>` / `stop`；若真机
-GOTV 录制需要 `tv_record` / `tv_stoprecord`，见 FAQ 说明。
+`.dem` 文件供下载或删除。录制走 GOTV：开始前先
+`sv_hibernate_when_empty 0` 唤醒空服休眠并 `tv_enable 1`，再
+`tv_record <name>`；停止为 `tv_stoprecord`（CS2 专用服务器没有
+客户端式的 `record` / `stop` 命令）。自动配置生成的 `autoexec.cfg`
+默认 `tv_enable 1`，保证 GOTV 开机即启用；命令被服务器拒绝时接口
+返回错误，不会假报成功。
 
 ## 性能监控
 

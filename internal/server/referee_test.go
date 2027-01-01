@@ -15,8 +15,8 @@ func TestBuildRefereeCommands(t *testing.T) {
 		{"unpause", nil, "mp_unpause_match"},
 		{"pause_duration", map[string]any{"seconds": 30, "maxTimeouts": 2}, "mp_team_timeout_time 30"},
 		{"pause_duration", map[string]any{"seconds": 30, "maxTimeouts": 2}, "mp_team_timeout_max 2"},
-		{"tactical_timeout", map[string]any{"team": "ct"}, "timeout_ct"},
-		{"tactical_timeout", map[string]any{"team": "T"}, "timeout_t"},
+		{"tactical_timeout", map[string]any{"team": "ct"}, "Tactical timeout - CT"},
+		{"tactical_timeout", map[string]any{"team": "T"}, "Tactical timeout - T"},
 		{"technical_pause", nil, "mp_pause_match"},
 		{"swap_teams", nil, "mp_swapteams"},
 		{"overtime", map[string]any{"enabled": true, "maxRounds": 6, "startMoney": 10000}, "mp_overtime_enable 1"},
@@ -87,5 +87,23 @@ func TestParseCvarValue(t *testing.T) {
 	value, ok = parseCvarValue("tv_delay = 105\n", "tv_delay")
 	if !ok || value != "105" {
 		t.Fatalf("unquoted tv_delay: got %q, %v", value, ok)
+	}
+}
+
+func TestTacticalTimeoutUsesPauseMatch(t *testing.T) {
+	// timeout_ct/timeout_t do not exist in CS2 (real-server verified);
+	// the referee tactical timeout must pause the match instead.
+	for _, team := range []string{"ct", "t"} {
+		commands, err := buildRefereeCommands("tactical_timeout", map[string]any{"team": team})
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(commands, "\n")
+		if !strings.Contains(joined, "mp_pause_match") {
+			t.Fatalf("team %s: commands %q missing mp_pause_match", team, commands)
+		}
+		if strings.Contains(joined, "timeout_ct") || strings.Contains(joined, "timeout_t") {
+			t.Fatalf("team %s: commands %q use nonexistent timeout command", team, commands)
+		}
 	}
 }

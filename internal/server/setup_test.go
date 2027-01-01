@@ -34,3 +34,16 @@ func TestApplySetupUnwritableDirectoryErrorIncludesGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupArgsIncludeRoundBackupFiles(t *testing.T) {
+	args := setupArgs(instance.Instance{Port: 27015}, setupInput{Map: "de_dust2", MaxPlayers: 10})
+	found := 0
+	for _, arg := range args {
+		if arg == "-allow_round_backup_files" {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("setupArgs = %v, want exactly one -allow_round_backup_files", args)
+	}
+}

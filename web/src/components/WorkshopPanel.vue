@@ -30,6 +30,7 @@ const items = ref<WorkshopItem[]>([])
 const loading = ref(true)
 const loadError = ref('')
 const adding = ref(false)
+const idError = ref('')
 const canEdit = computed(() => roleAtLeast('operator'))
 
 const form = reactive({
@@ -67,9 +68,10 @@ async function load() {
 async function add() {
   const workshopId = parseWorkshopId(form.workshopId)
   if (!/^\d{1,20}$/.test(workshopId)) {
-    message.warning('请输入工坊 ID（纯数字）或工坊页面链接')
+    idError.value = '请输入工坊 ID（纯数字）或工坊页面链接'
     return
   }
+  idError.value = ''
   adding.value = true
   try {
     const result = await featuresApi.addWorkshop(props.instanceId, {
@@ -130,11 +132,17 @@ onMounted(load)
       class="workshop-form"
       @submit.prevent="add"
     >
-      <n-form-item label="工坊 ID / 链接">
+      <n-form-item
+        label="工坊 ID / 链接"
+        :validation-status="idError ? 'error' : undefined"
+        :feedback="idError || undefined"
+      >
         <n-input
           v-model:value="form.workshopId"
+          clearable
           placeholder="例如 3070244462 或工坊链接"
           style="width: 280px; max-width: 80vw"
+          @update:value="idError = ''"
           @keyup.enter="add"
         />
       </n-form-item>
@@ -169,10 +177,13 @@ onMounted(load)
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">
         {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load">
+          重试
+        </n-button>
       </n-alert>
       <n-empty
         v-else-if="items.length === 0"
-        description="还没有订阅工坊地图。"
+        description="还没有订阅工坊地图。把工坊地图 ID 或页面链接填到上方即可添加。"
         style="padding: 32px 0"
       />
       <div v-else class="workshop-list">

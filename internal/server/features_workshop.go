@@ -146,6 +146,21 @@ func (s *Server) deleteWorkshop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workshopID := r.PathValue("workshopId")
+	// Clean the launch args first: if the deleted entry was applied
+	// to a stopped instance, +host_workshop_map/+host_workshop_collection
+	// still points at it and the next start would host it again.
+	// Only pairs carrying this exact ID are removed, so deleting a
+	// non-applied entry leaves the applied map untouched. This works
+	// while running too (stored args only, next start).
+	argsCleaned := false
+	for _, flag := range []string{"+host_workshop_map", "+host_workshop_collection"} {
+		removed, err := s.manager.RemoveArgPairValue(item.ID, flag, workshopID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		argsCleaned = argsCleaned || removed
+	}
 	s.featuresMu.Lock()
 	all, err := s.store.LoadWorkshop()
 	var items []store.WorkshopItem
@@ -165,5 +180,5 @@ func (s *Server) deleteWorkshop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": workshopItemsOrEmpty(items)})
+	writeJSON(w, http.StatusOK, map[string]any{"items": workshopItemsOrEmpty(items), "argsCleaned": argsCleaned})
 }

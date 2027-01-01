@@ -34,8 +34,17 @@ onMounted(() => void load())
       <n-button size="small" quaternary :loading="loading" @click="load">刷新</n-button>
     </template>
     <n-spin :show="loading">
-      <n-alert v-if="loadError" type="error" :bordered="false">{{ loadError }}</n-alert>
-      <n-empty v-else-if="entries.length === 0" description="暂无记录" />
+      <n-alert v-if="loadError" type="error" :bordered="false">
+        {{ loadError }}
+        <n-button size="small" quaternary type="primary" :loading="loading" @click="load">
+          重试
+        </n-button>
+      </n-alert>
+      <n-empty
+        v-else-if="entries.length === 0"
+        description="暂无审计记录。登录、启停实例等操作发生后会记录在这里。"
+        style="padding: 24px 0"
+      />
       <div v-else class="audit-list">
         <div v-for="(entry, index) in entries" :key="index" class="audit-row">
           <n-text depth="3" class="audit-time">{{ timeText(entry.time) }}</n-text>

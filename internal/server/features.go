@@ -34,6 +34,17 @@ func decodeJSONLarge(r *http.Request, dest any) error {
 	return json.NewDecoder(io.LimitReader(r.Body, 128<<20)).Decode(dest)
 }
 
+// portInUse reports whether any instance other than excludeID is
+// configured on port.
+func (s *Server) portInUse(port int, excludeID string) bool {
+	for _, item := range s.manager.List() {
+		if item.ID != excludeID && item.Port == port {
+			return true
+		}
+	}
+	return false
+}
+
 // freePort returns the first port >= start not used by any instance other
 // than excludeID.
 func (s *Server) freePort(start int, excludeID string) (int, bool) {
