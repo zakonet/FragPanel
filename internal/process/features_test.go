@@ -66,14 +66,14 @@ func TestApplyAndClearWorkshopArg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.ApplyWorkshopArg(item.ID, "+host_workshop_map", "3837302572", "Duel Arena"); err != nil {
+	if err := manager.ApplyWorkshopArg(item.ID, "map", "3837302572", "Duel Arena"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := manager.Get(item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got.Args, " ") != "-dedicated +host_workshop_map 3837302572" {
+	if strings.Join(got.Args, " ") != "-dedicated +map de_dust2" {
 		t.Fatalf("args = %v", got.Args)
 	}
 	if got.WorkshopMapID != "3837302572" || got.WorkshopMapName != "Duel Arena" {

@@ -111,20 +111,19 @@ func (s *Server) addWorkshop(w http.ResponseWriter, r *http.Request) {
 		if kind == "collection" {
 			flag = "+host_workshop_collection"
 		}
-		// Persist first (works running or stopped): the workshop
-		// map becomes the startup map, so restarts reload it
-		// instead of falling back to the stock +map.
-		if err := s.manager.ApplyWorkshopArg(item.ID, flag, input.WorkshopID, input.Name); err != nil {
+		// Remember first (works running or stopped): the panel
+		// reloads this workshop map over RCON after every start.
+		if err := s.manager.ApplyWorkshopArg(item.ID, kind, input.WorkshopID, input.Name); err != nil {
 			message = err.Error()
 		} else {
 			applied = true
-			message = "saved " + flag + " " + input.WorkshopID + " to startup args"
+			message = "remembered workshop " + kind + " " + input.WorkshopID + "; loads after start"
 			if item.Status == "running" || item.Status == "starting" {
 				command := fmt.Sprintf("%s %s", strings.TrimPrefix(flag, "+"), input.WorkshopID)
 				if _, _, err := s.manager.RCON(item.ID, command); err != nil {
-					message = "saved to startup args; RCON load failed: " + err.Error()
+					message = "remembered; RCON load failed: " + err.Error()
 				} else {
-					message = "sent " + command + " via RCON and saved to startup args"
+					message = "sent " + command + " via RCON and remembered for restarts"
 				}
 			}
 		}

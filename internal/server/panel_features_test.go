@@ -337,17 +337,22 @@ func TestWorkshopApplyArgs(t *testing.T) {
 	if result["applied"] != true {
 		t.Fatalf("applied = %v (%v)", result["applied"], result["message"])
 	}
+	// The workshop map is remembered on the instance, not in launch
+	// args (a +host_workshop_map launch arg hangs CS2); a stock
+	// +map is ensured for boot.
 	got := decodeBody(t, apiRequest(handler, cookie, http.MethodGet, "/api/instances/"+id, ""))
 	argsJSON, _ := json.Marshal(got["args"])
-	if !strings.Contains(string(argsJSON), `"+host_workshop_map","12345"`) {
-		t.Fatalf("args missing workshop map: %s", argsJSON)
+	if strings.Contains(string(argsJSON), "host_workshop") || !strings.Contains(string(argsJSON), `"+map","de_dust2"`) {
+		t.Fatalf("args after apply: %s", argsJSON)
 	}
-	// Replacing with another map keeps a single +host_workshop_map pair.
+	if got["workshopMapId"] != "12345" || got["workshopMapName"] != "Mirage" {
+		t.Fatalf("workshop fields = %v %v", got["workshopMapId"], got["workshopMapName"])
+	}
+	// Replacing with another map updates the remembered map.
 	apiRequest(handler, cookie, http.MethodPost, "/api/instances/"+id+"/workshop", `{"workshopId":"999"}`)
 	got = decodeBody(t, apiRequest(handler, cookie, http.MethodGet, "/api/instances/"+id, ""))
-	argsJSON, _ = json.Marshal(got["args"])
-	if strings.Count(string(argsJSON), "host_workshop_map") != 1 || !strings.Contains(string(argsJSON), `"999"`) {
-		t.Fatalf("args after replace: %s", argsJSON)
+	if got["workshopMapId"] != "999" {
+		t.Fatalf("workshopMapId after replace = %v", got["workshopMapId"])
 	}
 	apiRequest(handler, cookie, http.MethodPost, "/api/instances/"+id+"/workshop", `{"workshopId":"555","kind":"collection","apply":false}`)
 	list := decodeBody(t, apiRequest(handler, cookie, http.MethodGet, "/api/instances/"+id+"/workshop", ""))

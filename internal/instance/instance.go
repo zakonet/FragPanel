@@ -129,12 +129,16 @@ type Instance struct {
 	MaxPlayers *int    `json:"maxPlayers"`
 	Map        *string `json:"map"`
 	// WorkshopMapID/Name record the workshop map or collection
-	// applied to this instance (persisted in launch args as
-	// +host_workshop_map/+host_workshop_collection), so restarts
-	// reload it and the UI can show a friendly map name instead
-	// of the raw internal map name from RCON status.
+	// applied to this instance. It is deliberately not a launch
+	// arg: +host_workshop_map on the command line hangs CS2
+	// before RCON opens (verified on a real server), so the
+	// panel re-issues host_workshop_map over RCON once the
+	// server is up after each start. The name lets the UI show
+	// a friendly map name instead of the raw internal one.
 	WorkshopMapID   string `json:"workshopMapId,omitempty"`
 	WorkshopMapName string `json:"workshopMapName,omitempty"`
+	// WorkshopMapKind is "map" or "collection".
+	WorkshopMapKind string `json:"workshopMapKind,omitempty"`
 	// Hostname and ServerVersion come from RCON "status" while
 	// running; nil means unknown.
 	Hostname      *string `json:"hostname"`
