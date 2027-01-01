@@ -128,6 +128,13 @@ type Instance struct {
 	Bots       *int    `json:"bots"`
 	MaxPlayers *int    `json:"maxPlayers"`
 	Map        *string `json:"map"`
+	// WorkshopMapID/Name record the workshop map or collection
+	// applied to this instance (persisted in launch args as
+	// +host_workshop_map/+host_workshop_collection), so restarts
+	// reload it and the UI can show a friendly map name instead
+	// of the raw internal map name from RCON status.
+	WorkshopMapID   string `json:"workshopMapId,omitempty"`
+	WorkshopMapName string `json:"workshopMapName,omitempty"`
 	// Hostname and ServerVersion come from RCON "status" while
 	// running; nil means unknown.
 	Hostname      *string `json:"hostname"`
@@ -210,6 +217,8 @@ type Response struct {
 	Bots            *int       `json:"bots"`
 	MaxPlayers      *int       `json:"maxPlayers"`
 	Map             *string    `json:"map"`
+	WorkshopMapID   string     `json:"workshopMapId"`
+	WorkshopMapName string     `json:"workshopMapName"`
 	Hostname        *string    `json:"hostname"`
 	ServerVersion   *string    `json:"serverVersion"`
 	VACActive       *bool      `json:"vacActive"`
@@ -239,7 +248,9 @@ func (i Instance) Public() Response {
 		VAC: !i.Insecure, Insecure: i.Insecure, Status: i.Status,
 		PID: i.PID, StartedAt: i.StartedAt, Players: i.Players,
 		Humans: i.Humans, Bots: i.Bots,
-		MaxPlayers: i.MaxPlayers, Map: i.Map, Hostname: i.Hostname,
+		MaxPlayers: i.MaxPlayers, Map: i.Map,
+		WorkshopMapID: i.WorkshopMapID, WorkshopMapName: i.WorkshopMapName,
+		Hostname: i.Hostname,
 		ServerVersion: i.ServerVersion, VACActive: i.VACActive,
 		StatusUpdatedAt: i.StatusUpdatedAt, RCONOK: i.RCONOK,
 		GameType: i.GameType, GameMode: i.GameMode,

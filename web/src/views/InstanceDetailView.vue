@@ -36,6 +36,7 @@ import {
   formatUptime,
   isActive,
   isStale,
+  mapText,
   modeText,
   phaseText,
   playersText as formatPlayers,
@@ -361,7 +362,7 @@ onBeforeUnmount(() => {
             <div class="band-item">
               <n-text depth="3" class="band-label">地图</n-text>
               <span class="mono band-value" :title="instance.map ?? undefined">
-                {{ instance.map ?? '—' }}
+                {{ mapText(instance) }}
               </span>
             </div>
             <div class="band-item">

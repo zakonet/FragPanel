@@ -111,27 +111,22 @@ func (s *Server) addWorkshop(w http.ResponseWriter, r *http.Request) {
 		if kind == "collection" {
 			flag = "+host_workshop_collection"
 		}
-		switch item.Status {
-		case "running", "starting":
-			command := fmt.Sprintf("%s %s", strings.TrimPrefix(flag, "+"), input.WorkshopID)
-			if _, _, err := s.manager.RCON(item.ID, command); err != nil {
-				message = err.Error()
-			} else {
-				applied = true
-				message = "sent " + command + " via RCON"
+		// Persist first (works running or stopped): the workshop
+		// map becomes the startup map, so restarts reload it
+		// instead of falling back to the stock +map.
+		if err := s.manager.ApplyWorkshopArg(item.ID, flag, input.WorkshopID, input.Name); err != nil {
+			message = err.Error()
+		} else {
+			applied = true
+			message = "saved " + flag + " " + input.WorkshopID + " to startup args"
+			if item.Status == "running" || item.Status == "starting" {
+				command := fmt.Sprintf("%s %s", strings.TrimPrefix(flag, "+"), input.WorkshopID)
+				if _, _, err := s.manager.RCON(item.ID, command); err != nil {
+					message = "saved to startup args; RCON load failed: " + err.Error()
+				} else {
+					message = "sent " + command + " via RCON and saved to startup args"
+				}
 			}
-		case "stopped":
-			args := removeArgPair(item.Args, flag)
-			args = append(args, flag, input.WorkshopID)
-			item.Args = args
-			if _, err := s.manager.Update(item.ID, item); err != nil {
-				message = err.Error()
-			} else {
-				applied = true
-				message = "saved " + flag + " " + input.WorkshopID + " to startup args"
-			}
-		default:
-			message = "instance is " + item.Status + "; workshop item saved but not applied"
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -160,6 +155,11 @@ func (s *Server) deleteWorkshop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		argsCleaned = argsCleaned || removed
+	}
+	// If the deleted entry was the applied startup map, clear the
+	// friendly-name record and restore a stock map fallback.
+	if cleared, err := s.manager.ClearWorkshopArg(item.ID, workshopID); err == nil {
+		argsCleaned = argsCleaned || cleared
 	}
 	s.featuresMu.Lock()
 	all, err := s.store.LoadWorkshop()

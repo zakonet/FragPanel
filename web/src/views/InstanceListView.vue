@@ -35,6 +35,7 @@ import {
   formatUptime,
   isActive,
   isStale,
+  mapText,
   modeText,
   phaseText,
   playersText,
@@ -306,7 +307,7 @@ onBeforeUnmount(() => {
                 <div class="info-cell">
                   <n-text depth="3" class="info-label">地图</n-text>
                   <span class="mono info-value" :title="inst.map ?? undefined">
-                    {{ inst.map ?? '—' }}
+                    {{ mapText(inst) }}
                   </span>
                 </div>
                 <div class="info-cell">

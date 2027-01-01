@@ -36,6 +36,9 @@ export interface Instance {
   bots: number | null
   maxPlayers: number | null
   map: string | null
+  /** Applied workshop map/collection, persisted across restarts. */
+  workshopMapId: string
+  workshopMapName: string
   /** Runtime hostname / version from RCON status; null = unknown. */
   hostname: string | null
   serverVersion: string | null

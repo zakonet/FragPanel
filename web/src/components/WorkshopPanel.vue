@@ -40,6 +40,15 @@ const form = reactive({
   apply: true,
 })
 
+/** One-click workshop maps kept handy on the panel. */
+const recommended = [
+  {
+    workshopId: '3837302572',
+    name: 'Duel Arena | 1v1 Aim Map',
+    description: '1v1 单挑图：AI 机器人、2v2、爬梯、擂台王、锦标赛',
+  },
+]
+
 const kindOptions = [
   { label: '单张地图', value: 'map' },
   { label: '地图合集', value: 'collection' },
@@ -63,6 +72,14 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+async function addRecommended(entry: (typeof recommended)[number]) {
+  form.workshopId = entry.workshopId
+  form.kind = 'map'
+  form.name = entry.name
+  form.apply = true
+  await add()
 }
 
 async function add() {
@@ -120,8 +137,8 @@ onMounted(load)
       填 Steam 创意工坊地图 ID 或页面链接即可订阅。
       {{
         status === 'running'
-          ? '实例运行中，添加后会立即通过 RCON 加载（首次需要下载地图）。'
-          : '实例未运行，添加后会写进启动参数，下次启动时自动加载。'
+          ? '实例运行中，添加后会立即通过 RCON 加载（首次需要下载地图），并写进启动参数，重启后自动恢复这张图。'
+          : '实例未运行，添加后会写进启动参数，下次启动时自动加载，重启也会恢复。'
       }}
     </n-text>
 
@@ -173,6 +190,28 @@ onMounted(load)
         </n-button>
       </n-form-item>
     </n-form>
+
+    <div v-if="canEdit" class="recommended">
+      <n-text depth="3" style="font-size: 13px">常用地图</n-text>
+      <div v-for="entry in recommended" :key="entry.workshopId" class="workshop-row">
+        <n-space align="center" :size="8">
+          <span class="workshop-name">{{ entry.name }}</span>
+          <n-text depth="3" style="font-size: 12.5px">{{ entry.description }}</n-text>
+        </n-space>
+        <n-button
+          size="small"
+          :loading="adding"
+          :disabled="items.some((item) => item.workshopId === entry.workshopId)"
+          @click="addRecommended(entry)"
+        >
+          {{
+            items.some((item) => item.workshopId === entry.workshopId)
+              ? '已添加'
+              : '添加并加载'
+          }}
+        </n-button>
+      </div>
+    </div>
 
     <n-spin :show="loading">
       <n-alert v-if="loadError" type="error" :bordered="false">

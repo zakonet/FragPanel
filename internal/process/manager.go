@@ -296,6 +296,9 @@ func (m *Manager) updateConfig(id string, item instance.Instance, keepEmptyRCON 
 	if item.SharedDir == "" {
 		item.SharedDir = rt.instance.SharedDir
 	}
+	if item.WorkshopMapID == "" {
+		item.WorkshopMapID, item.WorkshopMapName = rt.instance.WorkshopMapID, rt.instance.WorkshopMapName
+	}
 	item.ID, item.Status = id, "stopped"
 	item.PID, item.StartedAt = 0, nil
 	// Runtime status belongs to the previous run/configuration and

@@ -106,6 +106,13 @@ export function modeText(inst: Instance): string {
   return known[key] ?? `模式 ${key}`
 }
 
+/** Current map for display: friendly workshop name when a
+ * workshop map is applied, else the raw internal map name. */
+export function mapText(inst: Instance): string {
+  if (inst.workshopMapName && inst.map) return inst.workshopMapName
+  return inst.map ?? '—'
+}
+
 /** Match phase label; hibernating means no humans, match paused. */
 export function phaseText(inst: Instance): string {
   if (inst.status === 'stopped') return '未运行'
