@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { NAlert, NButton, NInput, NSpace, NSwitch, NText, useMessage } from 'naive-ui'
 import { api, type InstanceStatus } from '../api/client'
 import { copyToClipboard } from '../utils/clipboard'
+import { distanceToBottom, pinToBottom } from '../utils/scroll'
 import {
   classifyLine,
   downloadTextFile,
@@ -62,11 +63,52 @@ const history = ref<string[]>([])
 let historyIndex = -1
 let draft = ''
 
-async function scrollToBottom() {
-  await nextTick()
+const atBottom = ref(true)
+const paused = ref(false)
+// See LogPanel: pinning passes non-bottom positions while
+// content-visibility lines settle; those scroll events must not
+// pause the tail, and a single scrollTop jump lands short.
+let programmaticScroll = false
+let scrollGeneration = 0
+
+function onScroll() {
   const el = container.value
-  if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  if (!el) return
+  atBottom.value = distanceToBottom(el) < 40
+  if (programmaticScroll) return
+  paused.value = !atBottom.value
 }
+
+function onUserScrollIntent() {
+  if (!programmaticScroll) return
+  scrollGeneration += 1
+  programmaticScroll = false
+}
+
+async function scrollToBottom() {
+  const generation = ++scrollGeneration
+  programmaticScroll = true
+  try {
+    await nextTick()
+    const el = container.value
+    if (!el || generation !== scrollGeneration) return
+    await pinToBottom(el, () => generation !== scrollGeneration)
+  } finally {
+    if (generation === scrollGeneration) {
+      programmaticScroll = false
+      onScroll()
+    }
+  }
+}
+
+function goToBottom() {
+  paused.value = false
+  void scrollToBottom()
+}
+
+watch(autoScroll, (on) => {
+  if (on) goToBottom()
+})
 
 async function send(raw?: string) {
   const cmd = (raw ?? command.value).trim()
@@ -93,7 +135,7 @@ async function send(raw?: string) {
     if (entries.value.length > 200) {
       entries.value.splice(0, entries.value.length - 200)
     }
-    if (autoScroll.value) void scrollToBottom()
+    if (autoScroll.value) goToBottom()
   }
 }
 
@@ -147,7 +189,14 @@ function onKeydown(event: KeyboardEvent) {
         清空
       </n-button>
     </n-space>
-    <div ref="container" class="rcon-view mono">
+    <div class="rcon-wrap">
+    <div
+      ref="container"
+      class="rcon-view mono"
+      @scroll.passive="onScroll"
+      @wheel.passive="onUserScrollIntent"
+      @touchmove.passive="onUserScrollIntent"
+    >
       <div v-if="entries.length === 0" class="rcon-empty">
         在下方输入 RCON 命令，例如 status。↑ / ↓ 可翻历史命令。
       </div>
@@ -169,6 +218,16 @@ function onKeydown(event: KeyboardEvent) {
         </template>
         <div v-else class="rcon-empty">（无输出）</div>
       </div>
+    </div>
+    <n-button
+      v-if="!atBottom"
+      class="rcon-bottom-btn"
+      size="small"
+      type="primary"
+      @click="goToBottom"
+    >
+      回到底部{{ paused ? '（已暂停滚动）' : '' }}
+    </n-button>
     </div>
     <n-space :size="8" style="margin-top: 12px" :wrap="false">
       <n-input
@@ -198,6 +257,17 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+.rcon-wrap {
+  position: relative;
+}
+
+.rcon-bottom-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
 .rcon-view {
   height: 420px;
   overscroll-behavior: contain;

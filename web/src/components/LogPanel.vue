@@ -13,6 +13,7 @@ import {
 import { SearchOutline } from '@vicons/ionicons5'
 import { featuresApi } from '../api/features'
 import { copyToClipboard } from '../utils/clipboard'
+import { distanceToBottom, pinToBottom } from '../utils/scroll'
 import {
   classifyLine,
   downloadTextFile,
@@ -90,13 +91,29 @@ function queueLine(data: LogLine) {
   }
 }
 
+// True while scrollToBottom() is pinning the view. Intermediate scroll
+// events from that pin (the view passes non-bottom positions while
+// content-visibility lines settle at their real height) must not be
+// read as the user scrolling up, or the tail pauses itself and the
+// 回到底部 button can never land.
+let programmaticScroll = false
+let scrollGeneration = 0
+
 function onScroll() {
   const el = container.value
   if (!el) return
-  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  atBottom.value = distanceToBottom(el) < 40
+  if (programmaticScroll) return
   // Scrolling up to read history pauses the tail; back at bottom resumes.
-  if (!atBottom.value) paused.value = true
-  else paused.value = false
+  paused.value = !atBottom.value
+}
+
+// A real user gesture during a pin wins: stop pinning and let the
+// resulting scroll events pause the tail as usual.
+function onUserScrollIntent() {
+  if (!programmaticScroll) return
+  scrollGeneration += 1
+  programmaticScroll = false
 }
 
 async function copyVisible() {
@@ -211,9 +228,26 @@ const lineKey = (entry: LogLine) => `${entry.ts}\u0000${entry.line}`
 const formatTime = formatClock
 
 async function scrollToBottom() {
-  await nextTick()
-  const el = container.value
-  if (el) el.scrollTop = el.scrollHeight
+  const generation = ++scrollGeneration
+  programmaticScroll = true
+  try {
+    await nextTick()
+    const el = container.value
+    if (!el || generation !== scrollGeneration) return
+    await pinToBottom(el, () => generation !== scrollGeneration)
+  } finally {
+    if (generation === scrollGeneration) {
+      programmaticScroll = false
+      // Settle the flags from the final position (scroll events from
+      // the pin itself were ignored above).
+      onScroll()
+    }
+  }
+}
+
+function goToBottom() {
+  paused.value = false
+  void scrollToBottom()
 }
 
 function connect() {
@@ -310,6 +344,8 @@ onMounted(() => {
   connect()
 })
 onBeforeUnmount(() => {
+  scrollGeneration += 1
+  programmaticScroll = false
   window.clearTimeout(replayTimer)
   disconnect()
 })
@@ -411,7 +447,13 @@ onBeforeUnmount(() => {
       />
     </div>
     <div class="log-wrap">
-    <div ref="container" class="log-view mono" @scroll.passive="onScroll">
+    <div
+      ref="container"
+      class="log-view mono"
+      @scroll.passive="onScroll"
+      @wheel.passive="onUserScrollIntent"
+      @touchmove.passive="onUserScrollIntent"
+    >
       <div v-if="visibleLines.length === 0" class="log-empty">
         {{
           query.trim()
@@ -483,7 +525,7 @@ onBeforeUnmount(() => {
       class="log-bottom-btn"
       size="small"
       type="primary"
-      @click="paused = false; scrollToBottom()"
+      @click="goToBottom"
     >
       回到底部{{ paused ? '（已暂停滚动）' : '' }}
     </n-button>

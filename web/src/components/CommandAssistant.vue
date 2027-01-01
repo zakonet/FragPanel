@@ -19,6 +19,7 @@ import {
   type InstanceStatus,
 } from '../api/client'
 import { stripAnsi } from '../utils/console'
+import { pinToBottom } from '../utils/scroll'
 
 const props = defineProps<{ instanceId: string; status: InstanceStatus }>()
 
@@ -53,7 +54,7 @@ const maxRounds = ref<number | null>(24)
 async function scrollToBottom() {
   await nextTick()
   const el = container.value
-  if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  if (el) await pinToBottom(el)
 }
 
 async function run(

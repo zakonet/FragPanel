@@ -1,0 +1,1 @@
+import{Dr as e,Hn as t,j as n}from"./index-BwioFttq.js";function r(){let r=e(n,null);return r===null&&t(`use-dialog`,`No outer <n-dialog-provider /> founded.`),r}export{r as t};
