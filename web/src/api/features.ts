@@ -140,6 +140,34 @@ export interface MarketplaceItem {
   error?: string
 }
 
+export interface SearchPlugin {
+  repo: string
+  name: string
+  description: string
+  stars: number
+  updatedAt: string
+  homepage: string
+  installed: boolean
+  recommended: boolean
+}
+
+export interface RecommendedPlugin {
+  repo: string
+  name: string
+  description: string
+  deps?: string[]
+  note?: string
+}
+
+export interface PluginDetail {
+  repo: string
+  version: string
+  releaseName: string
+  notes: string
+  assets: { name: string; size: number }[]
+  homepage: string
+}
+
 // --- Public status share -------------------------------------------------
 
 export interface ShareInfo {
@@ -252,6 +280,25 @@ export const featuresApi = {
 
   installMarketplace(id: string, key: string): Promise<unknown> {
     return post(`${inst(id)}/plugins/marketplace/${encodeURIComponent(key)}/install`)
+  },
+
+  async searchMarketplace(
+    id: string,
+    q: string,
+  ): Promise<{ items: SearchPlugin[]; recommended: RecommendedPlugin[] }> {
+    return request(
+      `${inst(id)}/plugins/marketplace/search?q=${encodeURIComponent(q)}`,
+    )
+  },
+
+  marketplaceDetail(id: string, repo: string): Promise<PluginDetail> {
+    return request(
+      `${inst(id)}/plugins/marketplace/detail?repo=${encodeURIComponent(repo)}`,
+    )
+  },
+
+  installMarketplaceRepo(id: string, repo: string): Promise<unknown> {
+    return post(`${inst(id)}/plugins/marketplace/install-repo`, { repo })
   },
 
   setPluginUpdateSource(
