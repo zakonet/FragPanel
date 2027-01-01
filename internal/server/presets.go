@@ -34,6 +34,8 @@ var presetDefinitions = []presetDefinition{
 			"mp_roundtime 1.92",
 			"mp_roundtime_defuse 1.92",
 			"mp_freezetime 15",
+			"mp_round_restart_delay 10",
+			"mp_win_panel_display_time 5",
 			"mp_buytime 20",
 			"mp_buy_anywhere 0",
 			"mp_startmoney 800",
