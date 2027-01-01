@@ -280,6 +280,9 @@ onBeforeUnmount(() => {
                 <span class="instance-name" :title="inst.name">{{ inst.name }}</span>
                 <status-tag :status="inst.status" />
                 <vac-tag :instance="inst" />
+                <n-tag v-if="inst.sharedDir" size="small" type="info" :bordered="false">
+                  共用游戏文件
+                </n-tag>
               </div>
             </template>
             <div class="meta">

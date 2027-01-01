@@ -207,7 +207,7 @@ async function onSubmit() {
           />
         </n-form-item>
         <n-text depth="3" style="font-size: 13px">
-          目录不存在时会自动创建。CS2 服务端文件约需数十 GB 磁盘空间。
+          目录不存在时会自动创建。已有实例装好 CS2 时，新实例自动共用游戏文件、秒开不重复下载（配置与插件仍独立）；第一个实例才需要下载数十 GB。
         </n-text>
       </template>
 

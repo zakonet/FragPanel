@@ -21,6 +21,8 @@ export interface Instance {
   gslt: string
   hasGslt: boolean
   steamcmdPath: string
+  /** Shared CS2 install this instance links game files from; '' = own install. */
+  sharedDir: string
   /** Configured VAC switch (true = VAC on, the default). */
   vac: boolean
   /** Mirror of `vac` inverted; this is what create/update payloads take. */

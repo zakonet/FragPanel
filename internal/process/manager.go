@@ -293,6 +293,9 @@ func (m *Manager) updateConfig(id string, item instance.Instance, keepEmptyRCON 
 		item.RCONPassword = rt.instance.RCONPassword
 	}
 	item.Args = instance.RestoreRedactedArgs(item.Args, rt.instance.Args)
+	if item.SharedDir == "" {
+		item.SharedDir = rt.instance.SharedDir
+	}
 	item.ID, item.Status = id, "stopped"
 	item.PID, item.StartedAt = 0, nil
 	// Runtime status belongs to the previous run/configuration and
@@ -396,6 +399,10 @@ func (m *Manager) Start(id string) (instance.Instance, error) {
 		m.mu.Unlock()
 		return instance.Instance{}, ErrConflict
 	}
+	// An instance without its own install links to a shared one
+	// here, so a second server starts instantly instead of
+	// downloading CS2 again.
+	m.ensureSharedFarmLocked(rt)
 	i := m.snapshotLocked(rt)
 	exe, err := executable(i)
 	if err != nil {
@@ -529,7 +536,31 @@ func (m *Manager) UpdateFiles(id string) (instance.Instance, error) {
 		m.mu.Unlock()
 		return instance.Instance{}, ErrConflict
 	}
+	// No install of its own but a shared one exists: link instead
+	// of downloading another ~60 GB.
+	if _, err := executable(m.snapshotLocked(rt)); err != nil && m.ensureSharedFarmLocked(rt) {
+		out := m.snapshotLocked(rt)
+		m.mu.Unlock()
+		return out, nil
+	}
 	i := m.snapshotLocked(rt)
+	// Updating a farm instance updates the shared install once for
+	// every instance; that is only safe while all of them are
+	// stopped.
+	updateDir := i.Dir
+	if i.SharedDir != "" {
+		updateDir = i.SharedDir
+	}
+	for _, other := range m.items {
+		if other.instance.ID == id {
+			continue
+		}
+		usesShared := other.instance.SharedDir == updateDir
+		if usesShared && other.instance.Status != "stopped" {
+			m.mu.Unlock()
+			return instance.Instance{}, ErrConflict
+		}
+	}
 	if _, err := executable(i); err != nil {
 		if path, ok := nearestExistingPath(i.Dir); ok {
 			available, known := freeBytes(path)
@@ -542,7 +573,7 @@ func (m *Manager) UpdateFiles(id string) (instance.Instance, error) {
 			}
 		}
 	}
-	if err := os.MkdirAll(i.Dir, 0750); err != nil {
+	if err := os.MkdirAll(updateDir, 0750); err != nil {
 		err := fmt.Errorf("cannot prepare instance directory %q: the panel process cannot write there. Use a directory under the panel data directory (e.g. /var/lib/fragpanel/<name> for the systemd install), or for a directory elsewhere, chown it to the service user and add a systemd ReadWritePaths drop-in (systemctl edit fragpanel), then restart: %w", i.Dir, err)
 		m.appendLocked(rt, "update failed: "+err.Error())
 		m.mu.Unlock()
@@ -560,8 +591,8 @@ func (m *Manager) UpdateFiles(id string) (instance.Instance, error) {
 			steamcmd = m.managedSteamCMD
 		}
 	}
-	cmd := exec.Command(steamcmd, steamCMDUpdateArgs(i.Dir)...)
-	cmd.Dir = i.Dir
+	cmd := exec.Command(steamcmd, steamCMDUpdateArgs(updateDir)...)
+	cmd.Dir = updateDir
 	writer := &lineWriter{emit: func(line string) { m.append(id, line) }}
 	cmd.Stdout, cmd.Stderr = writer, writer
 	if err := cmd.Start(); err != nil {
@@ -601,6 +632,19 @@ func (m *Manager) finishUpdate(rt *runtime, cmd *exec.Cmd, done chan struct{}, w
 		rt.instance.Status, rt.instance.PID, rt.instance.StartedAt = "stopped", 0, nil
 		rt.instance.ClearRuntimeStatus()
 		_ = m.persistLocked()
+	}
+	// A shared update may have added/removed files; re-link every
+	// farm so all instances see the new install.
+	sharedDir := rt.instance.SharedDir
+	if sharedDir == "" {
+		sharedDir = rt.instance.Dir
+	}
+	for _, other := range m.items {
+		if other.instance.SharedDir == sharedDir && other.instance.Dir != sharedDir {
+			if err := syncSharedFarm(sharedDir, other.instance.Dir); err != nil {
+				m.appendLocked(other, "warning: refresh shared game files: "+err.Error())
+			}
+		}
 	}
 	close(done)
 	m.mu.Unlock()

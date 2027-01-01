@@ -107,6 +107,10 @@ type Instance struct {
 	RCONPassword string   `json:"rconPassword"`
 	GSLT         string   `json:"gslt"`
 	SteamCMDPath string   `json:"steamcmdPath"`
+	// SharedDir, when set, is the CS2 install this instance links
+	// its game files from (symlink farm in Dir; cfg/addons/logs
+	// stay per-instance). Empty means Dir holds its own install.
+	SharedDir string `json:"sharedDir,omitempty"`
 	// Insecure disables VAC by launching with -insecure. The zero value
 	// keeps VAC on, so instances persisted before this field existed
 	// stay VAC-secured.
@@ -191,6 +195,9 @@ type Response struct {
 	GSLT            string   `json:"gslt"`
 	HasGSLT         bool     `json:"hasGslt"`
 	SteamCMDPath    string   `json:"steamcmdPath"`
+	// SharedDir is the shared CS2 install this instance links to,
+	// "" for an instance with its own install.
+	SharedDir string `json:"sharedDir"`
 	// VAC is the configured VAC switch (true = VAC on, the default).
 	VAC bool `json:"vac"`
 	// Insecure mirrors VAC inverted for create/update payloads.
@@ -228,7 +235,7 @@ func (i Instance) Public() Response {
 		ID: i.ID, Name: i.Name, Dir: i.Dir, Executable: i.Executable,
 		Args: RedactArgs(i.Args, i.RCONPassword, i.GSLT), Port: i.Port,
 		HasRCONPassword: i.RCONPassword != "",
-		GSLT:            gslt, HasGSLT: i.GSLT != "", SteamCMDPath: i.SteamCMDPath,
+		GSLT:            gslt, HasGSLT: i.GSLT != "", SteamCMDPath: i.SteamCMDPath, SharedDir: i.SharedDir,
 		VAC: !i.Insecure, Insecure: i.Insecure, Status: i.Status,
 		PID: i.PID, StartedAt: i.StartedAt, Players: i.Players,
 		Humans: i.Humans, Bots: i.Bots,
