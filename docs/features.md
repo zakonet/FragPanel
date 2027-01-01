@@ -33,7 +33,11 @@
 「插件市场」页签一键安装 MetaMod 和 CounterStrikeSharp，并实时检查上游
 最新版本；已安装版本与最新版本不一致时会标「有更新」。通过 API
 `PUT /api/instances/{id}/plugins/{name}/update-source` 给自装插件登记
-GitHub 仓库和当前版本后，市场里也会出现它的更新提醒。
+GitHub 仓库和当前版本后，市场里也会出现它的更新提醒。市场可搜索
+CounterStrikeSharp 插件目录并看推荐榜；安装 MatchZy 时会自动在
+`cfg/MatchZy/live_override.cfg` 写入 `mp_round_restart_delay 10` 与
+`mp_win_panel_display_time 5`（已有用户设置不覆盖），让音乐盒 MVP 曲
+能完整播放，不被下一回合截断。
 
 ## 实例状态卡片
 

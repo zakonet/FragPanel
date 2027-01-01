@@ -69,3 +69,34 @@ func TestPickPluginAsset(t *testing.T) {
 		t.Fatal("website asset should be skipped")
 	}
 }
+
+func TestEnsureMatchZyMusicDefaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := ensureMatchZyMusicDefaults(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "cfg", "MatchZy", "live_override.cfg")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range matchZyMusicDefaults {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("missing %q in %q", want, data)
+		}
+	}
+	// Idempotent and preserves user values.
+	if err := os.WriteFile(path, []byte("mp_round_restart_delay 7\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureMatchZyMusicDefaults(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if bytes.Contains(data, []byte("mp_round_restart_delay 10")) {
+		t.Fatalf("user value overwritten: %q", data)
+	}
+	if !bytes.Contains(data, []byte("mp_win_panel_display_time 5")) {
+		t.Fatalf("missing win panel default: %q", data)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -369,6 +370,57 @@ func mustReadAll(rc interface{ Read([]byte) (int, error) }) []byte {
 	return b.Bytes()
 }
 
+// matchZyMusicDefaults are appended to cfg/MatchZy/live_override.cfg on
+// MatchZy install when the user has not set them: a longer round-end
+// pause and win-panel display so music-kit MVP anthems play in full
+// instead of being cut by the next round / half.
+var matchZyMusicDefaults = []string{
+	"mp_round_restart_delay 10",
+	"mp_win_panel_display_time 5",
+}
+
+func ensureMatchZyMusicDefaults(csgoDir string) error {
+	dir := filepath.Join(csgoDir, "cfg", "MatchZy")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "live_override.cfg")
+	existing, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	content := string(existing)
+	var add []string
+	for _, line := range matchZyMusicDefaults {
+		cvar := strings.Fields(line)[0]
+		found := false
+		for _, existingLine := range strings.Split(content, "\n") {
+			fields := strings.Fields(strings.TrimSpace(existingLine))
+			if len(fields) > 0 && fields[0] == cvar {
+				found = true
+				break
+			}
+		}
+		if !found {
+			add = append(add, line)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString(content)
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		b.WriteByte('\n')
+	}
+	b.WriteString("// FragPanel: let music-kit MVP anthems play in full\n")
+	for _, line := range add {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return os.WriteFile(path, []byte(b.String()), 0644)
+}
+
 func (s *Server) installRepoPlugin(item instance.Instance, repo string) error {
 	rel, err := fetchPluginRelease(repo)
 	if err != nil {
@@ -391,6 +443,16 @@ func (s *Server) installRepoPlugin(item instance.Instance, repo string) error {
 	names, err := extractPluginZip(data, csgo)
 	if err != nil {
 		return err
+	}
+	if strings.EqualFold(repo, "shobhit-pathak/MatchZy") {
+		// MatchZy's live.cfg sets mp_round_restart_delay 7 and
+		// mp_win_panel_display_time 3, which cuts music-kit MVP
+		// anthems short. Seed friendlier defaults via the override
+		// file MatchZy executes after live.cfg (never overwritten
+		// by plugin updates).
+		if err := ensureMatchZyMusicDefaults(csgo); err != nil {
+			return err
+		}
 	}
 	for _, name := range names {
 		_ = s.recordPluginVersion(item.ID, "plugin:"+name, rel.TagName, repo)
@@ -442,4 +504,3 @@ func (s *Server) installMarketplaceRepo(w http.ResponseWriter, r *http.Request) 
 	}()
 	s.writePlugins(w, http.StatusAccepted, item)
 }
-
