@@ -77,14 +77,15 @@ func hasArgPair(args []string, flag string) bool {
 	return false
 }
 
-// ApplyWorkshopArg records a workshop map/collection as the
-// instance's startup map: stored args gain exactly one
-// +host_workshop_map/+host_workshop_collection pair (any +map or
-// previous workshop pair is dropped, so a restart reloads the same
-// workshop map instead of falling back to the stock map), and the
-// friendly name is kept for status display. Works while running:
-// only stored args for the next start are edited.
-func (m *Manager) ApplyWorkshopArg(id, flag, workshopID, name string) error {
+// ApplyWorkshopArg remembers a workshop map/collection as the
+// instance's map: it is stored on the instance (not in launch
+// args — a +host_workshop_map launch arg hangs CS2 before RCON
+// opens) and loaded over RCON after each start by
+// ensureWorkshopMap. Any stale workshop launch pairs are dropped
+// and a stock +map is ensured so the server boots to a map RCON
+// can switch away from. Works while running; the caller loads it
+// immediately over RCON in that case.
+func (m *Manager) ApplyWorkshopArg(id, kind, workshopID, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rt := m.items[id]
@@ -92,24 +93,33 @@ func (m *Manager) ApplyWorkshopArg(id, flag, workshopID, name string) error {
 		return ErrNotFound
 	}
 	args := rt.instance.Args
-	for _, f := range []string{"+map", "+host_workshop_map", "+host_workshop_collection"} {
+	for _, f := range []string{"+host_workshop_map", "+host_workshop_collection"} {
 		args = stripArgPairs(args, f)
 	}
-	args = append(args, flag, workshopID)
-	oldArgs, oldID, oldName := rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName
-	rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName = args, workshopID, name
+	if !hasArgPair(args, "+map") {
+		args = append(args, "+map", "de_dust2")
+	}
+	oldArgs := rt.instance.Args
+	oldID, oldName, oldKind := rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind
+	rt.instance.Args = args
+	rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind = workshopID, name, kind
+	// While running the caller issues host_workshop_map itself;
+	// mark applied so the status refresher does not reload it.
+	if rt.instance.Active() {
+		rt.workshopApplied = true
+	}
 	if err := m.persistLocked(); err != nil {
-		rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName = oldArgs, oldID, oldName
+		rt.instance.Args = oldArgs
+		rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind = oldID, oldName, oldKind
 		return err
 	}
 	return nil
 }
 
 // ClearWorkshopArg undoes ApplyWorkshopArg when the applied
-// workshop entry is deleted: args and friendly name are cleared
-// and a stock +map de_dust2 fallback is restored so the next
-// start still has a map. No-op when a different workshop entry
-// is the applied one.
+// workshop entry is deleted: the remembered map is cleared and a
+// stock +map de_dust2 fallback is ensured. No-op when a
+// different workshop entry is the applied one.
 func (m *Manager) ClearWorkshopArg(id, workshopID string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,10 +137,13 @@ func (m *Manager) ClearWorkshopArg(id, workshopID string) (bool, error) {
 	if !hasArgPair(args, "+map") {
 		args = append(args, "+map", "de_dust2")
 	}
-	oldArgs, oldID, oldName := rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName
-	rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName = args, "", ""
+	oldArgs := rt.instance.Args
+	oldID, oldName, oldKind := rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind
+	rt.instance.Args = args
+	rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind = "", "", ""
 	if err := m.persistLocked(); err != nil {
-		rt.instance.Args, rt.instance.WorkshopMapID, rt.instance.WorkshopMapName = oldArgs, oldID, oldName
+		rt.instance.Args = oldArgs
+		rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind = oldID, oldName, oldKind
 		return false, err
 	}
 	return true, nil

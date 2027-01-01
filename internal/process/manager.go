@@ -57,6 +57,9 @@ type runtime struct {
 	// "log on") was enabled for the current run, so match
 	// score/phase events land in game/csgo/logs/*.log.
 	logEnsured bool
+	// workshopApplied marks that the remembered workshop map was
+	// loaded over RCON for the current run.
+	workshopApplied bool
 }
 
 type Manager struct {
@@ -297,7 +300,7 @@ func (m *Manager) updateConfig(id string, item instance.Instance, keepEmptyRCON 
 		item.SharedDir = rt.instance.SharedDir
 	}
 	if item.WorkshopMapID == "" {
-		item.WorkshopMapID, item.WorkshopMapName = rt.instance.WorkshopMapID, rt.instance.WorkshopMapName
+		item.WorkshopMapID, item.WorkshopMapName, item.WorkshopMapKind = rt.instance.WorkshopMapID, rt.instance.WorkshopMapName, rt.instance.WorkshopMapKind
 	}
 	item.ID, item.Status = id, "stopped"
 	item.PID, item.StartedAt = 0, nil
@@ -443,6 +446,7 @@ func (m *Manager) Start(id string) (instance.Instance, error) {
 	rt.instance.StartedAt = &now
 	rt.instance.ClearRuntimeStatus()
 	rt.logEnsured = false
+	rt.workshopApplied = false
 	rt.lastStatusAttempt = time.Time{}
 	if err := m.persistLocked(); err != nil {
 		_ = cmd.Process.Kill()
@@ -703,6 +707,7 @@ func (m *Manager) RefreshStatus(id string) (instance.Instance, error) {
 			serverFPS = rcon.ParseStatsFPS(out)
 		}
 		m.ensureServerLogging(id, i)
+		m.ensureWorkshopMap(id, i)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -892,3 +897,37 @@ func (w *lineWriter) Close() {
 }
 
 var _ io.Writer = (*lineWriter)(nil)
+
+// ensureWorkshopMap loads the remembered workshop map/collection
+// once per run, after RCON first answers. The startup +map loads
+// first (a +host_workshop_map launch arg hangs CS2 before RCON
+// opens), then this switches to the workshop map, downloading it
+// on first use. Failures retry on the next status refresh.
+func (m *Manager) ensureWorkshopMap(id string, i instance.Instance) {
+	if i.WorkshopMapID == "" {
+		return
+	}
+	m.mu.Lock()
+	rt := m.items[id]
+	if rt == nil || rt.workshopApplied || !rt.instance.Active() {
+		m.mu.Unlock()
+		return
+	}
+	rt.workshopApplied = true
+	m.mu.Unlock()
+	command := "host_workshop_map " + i.WorkshopMapID
+	if i.WorkshopMapKind == "collection" {
+		command = "host_workshop_collection " + i.WorkshopMapID
+	}
+	address := fmt.Sprintf("127.0.0.1:%d", i.Port)
+	if _, err := rcon.Execute(address, i.RCONPassword, command, 30*time.Second); err != nil {
+		m.mu.Lock()
+		if rt := m.items[id]; rt != nil {
+			rt.workshopApplied = false
+		}
+		m.mu.Unlock()
+		m.append(id, "workshop map load failed: "+err.Error())
+		return
+	}
+	m.append(id, "loading workshop map "+i.WorkshopMapID+" ("+i.WorkshopMapName+")")
+}
