@@ -21,15 +21,26 @@ func get(t *testing.T, handler http.Handler, target string, headers map[string]s
 	return rec
 }
 
+// hashedAssetPath returns the largest JS asset that has a gzipped
+// variant. Picking an arbitrary map entry is flaky: small chunks below
+// the compression threshold are served plain even to gzip clients, so
+// they legitimately share the plain ETag and have no Content-Encoding.
 func hashedAssetPath(t *testing.T) string {
 	t.Helper()
-	for name := range loadAssets() {
-		if strings.HasPrefix(name, "assets/") && strings.HasSuffix(name, ".js") {
-			return "/" + name
+	best := ""
+	bestSize := -1
+	for name, a := range loadAssets() {
+		if !strings.HasPrefix(name, "assets/") || !strings.HasSuffix(name, ".js") || a.gzipped == nil {
+			continue
+		}
+		if len(a.body) > bestSize || (len(a.body) == bestSize && name < best) {
+			best, bestSize = name, len(a.body)
 		}
 	}
-	t.Fatal("no hashed JS asset in embedded dist")
-	return ""
+	if best == "" {
+		t.Fatal("no gzipped hashed JS asset in embedded dist")
+	}
+	return "/" + best
 }
 
 func TestIndexNoCacheAndSPAFallback(t *testing.T) {
@@ -122,6 +133,9 @@ func TestGzipAndPlainETagsDiffer(t *testing.T) {
 
 	plain := get(t, handler, target, nil)
 	zipped := get(t, handler, target, map[string]string{"Accept-Encoding": "gzip"})
+	if zipped.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("gzip request Content-Encoding = %q, want gzip (asset must have a gzipped variant)", zipped.Header().Get("Content-Encoding"))
+	}
 	if plain.Header().Get("ETag") == "" || plain.Header().Get("ETag") == zipped.Header().Get("ETag") {
 		t.Fatalf("plain ETag %q and gzip ETag %q must differ", plain.Header().Get("ETag"), zipped.Header().Get("ETag"))
 	}
